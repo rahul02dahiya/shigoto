@@ -69,3 +69,13 @@ func TestRetainDirtyOriginal(t *testing.T) {
 		t.Fatal("original branch changed")
 	}
 }
+
+func TestRepositoryExternalFilterRejected(t *testing.T) {
+ if _,err:=exec.LookPath("git");err!=nil{t.Skip("git unavailable")}
+ root:=t.TempDir()
+ cmd:=func(args ...string)string{t.Helper();b,e:=exec.Command("git",append([]string{"-C",root},args...)...).CombinedOutput();if e!=nil{t.Fatalf("%v %s",e,b)};return strings.TrimSpace(string(b))}
+ cmd("init","-b","main");cmd("config","user.email","fixture@example.invalid");cmd("config","user.name","Fixture")
+ cmd("commit","--allow-empty","-m","fixture");sha:=cmd("rev-parse","HEAD")
+ cmd("config","filter.example.smudge","false")
+ if _,err:=Prepare(context.Background(),root,t.TempDir(),"filtered",sha);err==nil{t.Fatal("external filter permitted")}
+}

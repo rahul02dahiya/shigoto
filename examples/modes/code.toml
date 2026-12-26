@@ -1,0 +1,6 @@
+schema_version = 1
+id = "code"
+label = "Code (isolated worktree)"
+capabilities = ["read", "write_workspace"]
+writes_workspace = true
+requires_approval = true

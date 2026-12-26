@@ -175,6 +175,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
  p,preview,s:=m.active(),m.plan,m.service
  if task.ProjectID!=p {m.status="Selected task is stale; refresh.";return m,nil}
  if trimmed!="/plan" && (m.view!=2||preview.TaskID!=task.ID||preview.Hash==""){m.status="Review /plan for the selected task before approval.";return m,nil}
+ if trimmed!="/plan"&&preview.Kind!="fixture"{m.status="Offline process approvals/dispatch require explicit CLI commands.";return m,nil}
  if trimmed=="/run-fixture" && !preview.Approved{m.status="Approve the fixture plan first.";return m,nil}
  m.busy=true
  m.status="Processing local fixture..."
@@ -273,7 +274,7 @@ func (m Model) View() string {
 	default:
 		for i, t := range m.tasks {
  prefix:="  ";if i==m.selected{prefix="> "}
- lines=append(lines,fmt.Sprintf("%s%s · %s · %s",prefix,t.ID[:8],t.State,t.Instruction))
+ suffix:="";if t.GitState=="uncommitted"{suffix+=" · uncommitted"};if t.ReviewState=="pending"{suffix+=" · review pending"};lines=append(lines,fmt.Sprintf("%s%s · %s%s · %s",prefix,t.ID[:8],t.State,suffix,t.Instruction))
  }
 		if len(m.tasks) == 0 {
 			lines = append(lines, "No local tasks yet. Type an instruction below.")
