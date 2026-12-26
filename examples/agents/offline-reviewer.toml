@@ -1,0 +1,14 @@
+schema_version = 1
+id = "offline-reviewer"
+enabled = false
+adapter = "process-jsonl-v1"
+command = "/absolute/path/to/examples/wrappers/offline_review_fixture.py"
+args = []
+prompt_transport = "stdin-json"
+output_protocol = "shigoto-jsonl-v1"
+supported_modes = ["review"]
+models = []
+reasoning_efforts = []
+supports_resume = false
+supports_pause = false
+env_allow = []

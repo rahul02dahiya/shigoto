@@ -113,7 +113,7 @@ func (s Service) ProcessPlan(ctx context.Context, id, baseSHA string, review boo
 	}
 	markdown := fmt.Sprintf("# Offline process execution preview\n\nProject: %s\nExact base: %s\nAgent: %s\nWrapper: %s\nSHA256: %s\nMode: %s (%s)\n\n## User instruction\n%s\n\n## Authorized scope\nRun the explicitly registered wrapper in a retained isolated Git worktree with bubblewrap. Network disabled; no host credentials, shell execution feature, commit, push, merge, independent review or external provider access. Real tests are not inferred from adapter output. If sandbox is unavailable, do not launch.\n", t.ProjectID, baseSHA, t.Agent, sel.wrapper, sel.digest, t.Mode, mode, t.Instruction)
 	if review {
-		markdown += "\n## Review requested\nIndependent review will remain pending; no reviewer is dispatched and no approval is fabricated.\n"
+		markdown += "\n## Review requested\nIndependent review will remain pending until a distinct reviewer is explicitly selected and approved.\n"
 	}
 	p := store.Plan{TaskID: id, Kind: "offline-process", BaseSHA: baseSHA, Markdown: markdown, ReviewRequired: review}
 	p.Hash, err = processHash(t, p, sel)
@@ -191,7 +191,8 @@ func (s Service) RunProcess(ctx context.Context, id, hash, leaseRoot string, tim
 			}
 		}
 		saveErr := s.Store.FinishProcess(finalCtx, t.ID, runID, state, result.ExitCode, result.EventCount, gitState, result.Logs, desc)
-		return errors.Join(failure, saveErr)
+		if saveErr!=nil{return errors.Join(failure,saveErr)}
+ return errors.Join(failure,s.recordCompletionNotice(finalCtx,t.ID))
 	}
 	if err = s.Store.RecordWorkspace(ctx, t.ID, runID, filepath.Join(leaseRoot, runID), "shigoto/"+runID); err != nil {
 		return finish(domain.Failed, agents.Result{ExitCode: -1}, "unknown", err)

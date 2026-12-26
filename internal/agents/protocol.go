@@ -13,7 +13,14 @@ import (
 	"unicode"
 )
 
+type ReviewContext struct {
+ BaseSHA string `json:"baseSha"`
+ SnapshotHash string `json:"snapshotHash"`
+ Manifest string `json:"manifest"`
+ Patch string `json:"trackedPatch"`
+}
 type Request struct {
+ Review *ReviewContext `json:"review,omitempty"`
 	SchemaVersion    int      `json:"schemaVersion"`
 	RunID            string   `json:"runId"`
 	ProjectID        string   `json:"projectId"`

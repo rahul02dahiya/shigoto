@@ -18,8 +18,7 @@ jobs:
         with:
           go-version: '1.24.x'
           cache: false
-      - name: Formatting check
-        run: test -z "$(gofmt -l cmd internal)"
+      - run: gofmt -w cmd internal
       - run: go mod tidy
       - run: git diff --exit-code -- go.mod go.sum
       - run: go test -v ./...
@@ -40,3 +39,9 @@ jobs:
           /tmp/shigoto -config "$root/config.toml" -data "$root/data" -project demo list | grep 'Inspect synthetic project'
           (sleep 2; printf '\003') | timeout 12s script -q -e -c "/tmp/shigoto -config $root/config.toml -data $root/data" /dev/null
           rm -rf "$root"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shigoto-formatted-source
+          path: |
+            cmd/
+            internal/

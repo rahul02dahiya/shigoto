@@ -30,7 +30,7 @@ paths by default; override with `-data` for experiments.
 
 ## Limitations
 
-The foundation does not dispatch networked agents, execute shell-mode commands, commit changes, or send notifications. The approved offline process CLI can create retained Git worktrees and run a compatible local wrapper under bubblewrap. A read-only GitHub issues command and fixture-only plan/approval lifecycle are available from the CLI. Plans are temporarily stored transactionally in SQLite; an editable private Markdown export/revision flow is still planned.
+The foundation does not dispatch networked agents, execute shell-mode commands, or push/merge. Local commits are available only via a separate content-bound approval; local Ubuntu desktop notifications are best effort. The approved offline process CLI can create retained Git worktrees and run a compatible local wrapper under bubblewrap. A read-only GitHub issues command and fixture-only plan/approval lifecycle are available from the CLI. Plans are temporarily stored transactionally in SQLite; an editable private Markdown export/revision flow is still planned.
 It does not pretend to support provider capabilities or resume. Those are
 incremental milestones, not claims of a complete or production-ready MVP.
 Tests cover local project isolation, config strictness, optimistic state
@@ -56,7 +56,7 @@ No actual GitHub token or authenticated request is used by the tests.
 ### Execution foundation packages
 
 The scheduler, isolated Git worktree manager and normalized event validator
-are exercised by synthetic unit tests. The approved offline process CLI uses the worktree manager, bounded process runner, durable run lease and event validator. The standalone scheduler is not yet wired into a persistent background dispatcher; CLI dispatch enforces database concurrency ceilings. Networked providers, independent review and explicit Git approval remain required. Original dirty checkouts
+are exercised by synthetic unit tests. The approved offline process CLI uses the worktree manager, bounded process runner, durable run lease and event validator. The standalone scheduler is not yet wired into a persistent background dispatcher; CLI dispatch enforces database concurrency ceilings. Networked providers and durable background scheduling remain required. Independent offline review and explicit local commit are available below. Original dirty checkouts
 are preserved; no Git remote write is implemented.
 
 ### Approved offline process adapters (Ubuntu-only)
@@ -68,8 +68,7 @@ if needed. Configure an explicitly trusted executable implementing stdin JSON
 and stdout JSONL v1, with adapter = "process-jsonl-v1", prompt_transport =
 "stdin-json", output_protocol = "shigoto-jsonl-v1", empty env_allow, and
 compatible read-only or code mode requiring approval. No network, host home
-or credentials are exposed. Custom instruction files, shell mode and review
-dispatch are disabled; native networked provider CLIs require future verified
+or credentials are exposed. Custom instruction files and shell mode are disabled; native networked provider CLIs require future verified
 adapters. The wrapper may run within the workspace, but only code mode can
 write it. The Git indirection file is protected and host Git metadata is not
 mounted. Repositories with configured external Git filters are refused.
@@ -85,9 +84,8 @@ mounted. Repositories with configured external Git filters are refused.
    and retained workspace. Real test success is not inferred from JSONL.
 
 A crash leaves a durable running record and consumes capacity rather than
-being silently replayed. Use --review to retain an explicit review-pending state after successful execution; no reviewer or approval is fabricated. Manual interrupted recovery and release are not yet
-implemented. No commit/push/merge is implemented, even if the prompt requests
-it. The process runner uses synthetic subprocess tests; actual bubblewrap
+being silently replayed. Use --review to retain an explicit review-pending state after successful execution until a distinct reviewer is explicitly chosen and approved. Manual interrupted recovery and release are not yet
+implemented. No automatic commit, push or merge is implemented, even if the prompt requests it. The process runner uses synthetic subprocess tests; actual bubblewrap
 launch requires a compatible host. No real provider or credentials were tested.
 
 ### Verification and remaining provider work
@@ -105,6 +103,46 @@ explicit model, reasoning effort, permission and network capabilities. Use
 scoped credential storage and an approved egress broker/allowlist; never
 expose arbitrary environment secrets or simply share unrestricted network with
 a generic wrapper. Test against a controlled mock endpoint before requesting
-actual account access. Independent reviewer execution, explicit scoped
-commit controls, Markdown editing, durable scheduled dispatch/cancellation
+actual account access. Networked independent reviewer execution, Markdown editing, durable scheduled dispatch/cancellation
 from TUI, and crash recovery remain next milestones.
+
+### Distinct reviewer, uncommitted completion and later local commit
+
+The coding process always releases its slot after successful execution. Changed
+files remain in a retained worktree and its task reports Completed · Uncommitted.
+If requested, review stays Pending until a distinct compatible reviewer is
+chosen. An unavailable reviewer, same agent/wrapper, missing verdict or stale
+snapshot never becomes approved.
+
+For the deterministic local demonstration, add examples/agents/offline-reviewer.toml
+and examples/modes/review.toml to the trusted configuration lists and set the
+absolute executable path to examples/wrappers/offline_review_fixture.py (enable
+only if desired). It verifies the deterministic fixture, not general AI code.
+A real compatible reviewer must return a terminal completed event with
+`payload.reviewVerdict` equal to `approve` or `changes_requested`. The request's
+review field carries base SHA, exact snapshot hash, changed-file manifest and
+tracked patch. Untracked file contents are available inside the read-only
+worktree. No provider credentials or network.
+
+1. Run `review-plan ID REVIEWER_ID` after a completed uncommitted coding task.
+2. Review the exact preview; `review-approve ID HASH`, then `run-review ID HASH`.
+3. Use `show-review ID` to inspect the actual reported verdict and logs. A
+   changed workspace invalidates that verdict; review can be re-requested.
+4. Run `commit-preview ID "message"`; inspect the retained worktree diff and
+   approved file manifest. Requested review must be accepted for the same exact
+   snapshot; no hidden approval or automatic commit.
+5. Run `commit-local ID HASH` to explicitly authorize staging only the previewed
+   paths and creating one local commit. A stale hash, staged files already
+   present, external filters, suspicious credentials paths, or changed branch
+   fail closed. Set Git repository-local user.name and user.email yourself.
+   Git hooks and signing are disabled for this scoped action; never push/merge.
+6. `show-run ID` reports git/review status and desktop notification outcome.
+   Set notifications=true for optional Ubuntu notify-send; an unavailable
+   desktop does not block completion, and the durable event records fallback.
+
+The TUI displays completed/uncommitted/reviewed/review-pending/committed-local
+state. Actual independent review and commit approvals use the explicit CLI
+commands. A controlled synthetic end-to-end test exercises the two different
+wrappers, approval hashes, metadata protection, original dirty checkout,
+review staleness and resulting verified local commit. No external provider
+was invoked.

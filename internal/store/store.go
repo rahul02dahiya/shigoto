@@ -64,7 +64,7 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err = tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
 		return err
 	}
-	if v > 3 {
+	if v > 4 {
 		return fmt.Errorf("unsupported database schema %d", v)
 	}
 	if v == 0 {
@@ -103,6 +103,15 @@ func (s *Store) migrate(ctx context.Context) error {
 				return err
 			}
 		}
+	}
+	if v < 4 {
+		for _,q:= range []string{
+			`CREATE TABLE reviews (id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id), reviewer TEXT NOT NULL, hash TEXT NOT NULL, snapshot_hash TEXT NOT NULL, markdown TEXT NOT NULL, state TEXT NOT NULL, verdict TEXT NOT NULL DEFAULT '', logs TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)`,
+			`CREATE INDEX reviews_task ON reviews(task_id,created_at)`,
+			`CREATE TABLE commit_approvals (id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id), hash TEXT NOT NULL, snapshot_hash TEXT NOT NULL, message TEXT NOT NULL, state TEXT NOT NULL, sha TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)`,
+			`CREATE INDEX commits_task ON commit_approvals(task_id,created_at)`,
+			"PRAGMA user_version=4",
+		}{if _,err=tx.ExecContext(ctx,q);err!=nil{return err}}
 	}
 	return tx.Commit()
 }

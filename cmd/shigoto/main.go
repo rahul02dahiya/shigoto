@@ -41,7 +41,7 @@ func run(args []string) error {
 		cmd = []string{"tui"}
 	}
 	if cmd[0] == "help" {
-		fmt.Println("shigoto [-config path] [-data dir] [-project id] [tui|doctor|list|add instruction|fixture-plan ID|process-plan ID BASE_SHA [--review]|approve ID HASH|run-fixture ID HASH|run-process ID HASH|show-run ID|issues [PAGE]]")
+		fmt.Println("shigoto [-config path] [-data dir] [-project id] [tui|doctor|list|add instruction|fixture-plan ID|process-plan ID BASE_SHA [--review]|approve ID HASH|run-fixture ID HASH|run-process ID HASH|show-run ID|review-plan ID AGENT|review-approve ID HASH|run-review ID HASH|show-review ID|commit-preview ID MESSAGE|commit-local ID HASH|issues [PAGE]]")
 		return nil
 	}
 	cfg, err := config.Load(*path)
@@ -65,6 +65,30 @@ func run(args []string) error {
 		return err
 	}
 	switch cmd[0] {
+ case "review-plan":
+  if len(cmd)!=3{return fmt.Errorf("review-plan requires task ID and distinct reviewer agent")}
+  r,e:=s.ReviewPlan(ctx,cmd[1],cmd[2]);if e!=nil{return e}
+  fmt.Printf("%s\nReview approval hash: %s\n",r.Markdown,r.Hash);return nil
+ case "review-approve":
+  if len(cmd)!=3{return fmt.Errorf("review-approve requires task ID and exact review approval hash")}
+  if e:=s.ApproveReview(ctx,cmd[1],cmd[2]);e!=nil{return e};fmt.Println("Independent review approved; not dispatched.");return nil
+ case "run-review":
+  if len(cmd)!=3{return fmt.Errorf("run-review requires task ID and exact approved review hash")}
+  if e:=s.RunReview(ctx,cmd[1],cmd[2],*timeout);e!=nil{return e}
+  r,e:=db.Review(ctx,cmd[1]);if e!=nil{return e};fmt.Printf("Reviewer %s reported %s; no commit.\n",r.Reviewer,r.Verdict);return nil
+ case "show-review":
+  if len(cmd)!=2{return fmt.Errorf("show-review requires task ID")}
+  r,e:=db.Review(ctx,cmd[1]);if e!=nil{return e};fmt.Printf("Reviewer: %s\nState: %s\nVerdict: %s\nSnapshot: %s\nError: %s\n%s\n",r.Reviewer,r.State,r.Verdict,r.SnapshotHash,r.Error,r.Logs);return nil
+ case "commit-preview":
+  if len(cmd)<3{return fmt.Errorf("commit-preview requires task ID and commit message")}
+  c,snapshot,e:=s.CommitPreview(ctx,cmd[1],strings.Join(cmd[2:]," "));if e!=nil{return e}
+  fmt.Printf("Local commit only. Branch: %s\nBase: %s\nMessage: %s\nInspect retained workspace and approve exact changes:\n",snapshot.Branch,snapshot.Base,c.Message)
+  for _,change:=range snapshot.Changes{fmt.Printf("%s %q %s\n",change.Kind,change.Path,change.Hash)}
+  fmt.Printf("Snapshot: %s\nCommit approval hash: %s\n",c.SnapshotHash,c.Hash);return nil
+ case "commit-local":
+  if len(cmd)!=3{return fmt.Errorf("commit-local requires task ID and exact commit approval hash")}
+  sha,e:=s.CommitLocal(ctx,cmd[1],cmd[2]);if e!=nil{return e}
+  fmt.Printf("Local commit: %s (not pushed)\n",sha);return nil
 	case "process-plan":
 		if len(cmd) < 3 || len(cmd) > 4 || len(cmd) == 4 && cmd[3] != "--review" {
 			return fmt.Errorf("process-plan requires task ID, exact base commit SHA, optional --review")
@@ -92,7 +116,9 @@ func run(args []string) error {
 		if e != nil {
 			return e
 		}
-		fmt.Printf("Run: %s\nState: %s\nWorkspace: %s\nBranch: %s\nExit: %v\nEvents: %d\nError: %s\n%s\n", r.RunID, r.State, r.Workspace, r.Branch, r.ExitCode, r.EventCount, r.Error, r.Logs)
+		notice,e:=db.Notice(ctx,cmd[1]);if e!=nil{return e}
+ t,e:=db.Get(ctx,cmd[1]);if e!=nil{return e}
+ fmt.Printf("Run: %s\nState: %s\nGit: %s\nReview: %s\nNotification: %s\nWorkspace: %s\nBranch: %s\nExit: %v\nEvents: %d\nError: %s\n%s\n", r.RunID, r.State,t.GitState,t.ReviewState,notice,r.Workspace,r.Branch,r.ExitCode,r.EventCount,r.Error,r.Logs)
 		return nil
 	case "fixture-plan":
 		if len(cmd) != 2 {
