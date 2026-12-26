@@ -4,7 +4,7 @@
 
 Shigoto (仕事, Japanese for *work*) is an early-stage open-source project for organizing work, coordinating AI agents, and keeping their progress visible from a single interactive terminal interface.
 
-> **Project status:** MVP foundation / pre-alpha. The current code provides a local draft dashboard, strict TOML configuration and durable SQLite draft storage. Agent execution, approval, GitHub integration and Git actions remain planned. See [development status](docs/development.md).
+> **Project status:** MVP foundation / pre-alpha. The current code provides a local draft dashboard, strict TOML configuration and durable SQLite draft storage. Fixture-only planning and approval and read-only GitHub CLI issue listing are incrementally implemented; real agent execution and Git actions remain planned. See [development status](docs/development.md).
 
 ## Vision
 
