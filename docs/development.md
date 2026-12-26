@@ -89,3 +89,22 @@ being silently replayed. Use --review to retain an explicit review-pending state
 implemented. No commit/push/merge is implemented, even if the prompt requests
 it. The process runner uses synthetic subprocess tests; actual bubblewrap
 launch requires a compatible host. No real provider or credentials were tested.
+
+### Verification and remaining provider work
+
+Standard Ubuntu GitHub CI compiles, vets and tests the module and exercises
+CLI and pseudo-terminal launch using synthetic projects. Controlled child
+process fixtures test actual subprocess exit, timeout, cancellation, malformed
+JSONL, and bounded logs. The host-dependent bubblewrap integration test runs
+only if the trusted package and user namespaces permit it; otherwise it
+reports a skip and the execution path stays fail-closed. A named paid/remote
+provider is not yet integrated.
+
+For real remote AI, add a documented version-specific provider adapter with
+explicit model, reasoning effort, permission and network capabilities. Use
+scoped credential storage and an approved egress broker/allowlist; never
+expose arbitrary environment secrets or simply share unrestricted network with
+a generic wrapper. Test against a controlled mock endpoint before requesting
+actual account access. Independent reviewer execution, explicit scoped
+commit controls, Markdown editing, durable scheduled dispatch/cancellation
+from TUI, and crash recovery remain next milestones.

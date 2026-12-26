@@ -6,12 +6,12 @@ import (
 	"fmt"
 	gh "github.com/rahul02dahiya/shigoto/internal/integrations/github"
 	"os"
-"os/signal"
-"syscall"
-"time"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -32,7 +32,7 @@ func run(args []string) error {
 	path := flags.String("config", config.DefaultPath(), "trusted TOML config")
 	data := flags.String("data", config.DataDir(), "private local data directory")
 	project := flags.String("project", "", "project ID for add/list")
- timeout:=flags.Duration("timeout",5*time.Minute,"offline process timeout (max 30m)")
+	timeout := flags.Duration("timeout", 5*time.Minute, "offline process timeout (max 30m)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -53,7 +53,8 @@ func run(args []string) error {
 		fmt.Println("Foundation build: fixture and approved offline process CLI; networked provider execution disabled.")
 		return nil
 	}
-	ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	db, err := store.Open(ctx, filepath.Join(*data, "shigoto.db"))
 	if err != nil {
 		return err
@@ -65,17 +66,35 @@ func run(args []string) error {
 	}
 	switch cmd[0] {
 	case "process-plan":
- if len(cmd)<3||len(cmd)>4||len(cmd)==4&&cmd[3]!="--review"{return fmt.Errorf("process-plan requires task ID, exact base commit SHA, optional --review")}
- p,e:=s.ProcessPlan(ctx,cmd[1],cmd[2],len(cmd)==4);if e!=nil{return e};fmt.Printf("%s\nApproval hash: %s\n",p.Markdown,p.Hash);return nil
- case "run-process":
- if len(cmd)!=3{return fmt.Errorf("run-process requires task ID and exact approved plan hash")}
- if e:=s.RunProcess(ctx,cmd[1],cmd[2],filepath.Join(*data,"worktrees"),*timeout);e!=nil{return e}
- fmt.Println("Offline wrapper completed; retained workspace, no commit or push. View show-run.");return nil
- case "show-run":
- if len(cmd)!=2{return fmt.Errorf("show-run requires task ID")}
- r,e:=db.GetRun(ctx,cmd[1]);if e!=nil{return e}
- fmt.Printf("Run: %s\nState: %s\nWorkspace: %s\nBranch: %s\nExit: %v\nEvents: %d\nError: %s\n%s\n",r.RunID,r.State,r.Workspace,r.Branch,r.ExitCode,r.EventCount,r.Error,r.Logs);return nil
- case "fixture-plan":
+		if len(cmd) < 3 || len(cmd) > 4 || len(cmd) == 4 && cmd[3] != "--review" {
+			return fmt.Errorf("process-plan requires task ID, exact base commit SHA, optional --review")
+		}
+		p, e := s.ProcessPlan(ctx, cmd[1], cmd[2], len(cmd) == 4)
+		if e != nil {
+			return e
+		}
+		fmt.Printf("%s\nApproval hash: %s\n", p.Markdown, p.Hash)
+		return nil
+	case "run-process":
+		if len(cmd) != 3 {
+			return fmt.Errorf("run-process requires task ID and exact approved plan hash")
+		}
+		if e := s.RunProcess(ctx, cmd[1], cmd[2], filepath.Join(*data, "worktrees"), *timeout); e != nil {
+			return e
+		}
+		fmt.Println("Offline wrapper completed; retained workspace, no commit or push. View show-run.")
+		return nil
+	case "show-run":
+		if len(cmd) != 2 {
+			return fmt.Errorf("show-run requires task ID")
+		}
+		r, e := db.GetRun(ctx, cmd[1])
+		if e != nil {
+			return e
+		}
+		fmt.Printf("Run: %s\nState: %s\nWorkspace: %s\nBranch: %s\nExit: %v\nEvents: %d\nError: %s\n%s\n", r.RunID, r.State, r.Workspace, r.Branch, r.ExitCode, r.EventCount, r.Error, r.Logs)
+		return nil
+	case "fixture-plan":
 		if len(cmd) != 2 {
 			return fmt.Errorf("fixture-plan requires task ID")
 		}
@@ -89,9 +108,19 @@ func run(args []string) error {
 		if len(cmd) != 3 {
 			return fmt.Errorf("approve requires task ID and exact previewed plan hash")
 		}
-		p,e:=db.Plan(ctx,cmd[1]);if e!=nil{return e}
- if p.Kind=="offline-process"{e=s.ApproveProcess(ctx,cmd[1],cmd[2])}else{e=s.ApproveFixture(ctx,cmd[1],cmd[2])};if e!=nil{return e}
- fmt.Println("Plan approved and queued; nothing executed.")
+		p, e := db.Plan(ctx, cmd[1])
+		if e != nil {
+			return e
+		}
+		if p.Kind == "offline-process" {
+			e = s.ApproveProcess(ctx, cmd[1], cmd[2])
+		} else {
+			e = s.ApproveFixture(ctx, cmd[1], cmd[2])
+		}
+		if e != nil {
+			return e
+		}
+		fmt.Println("Plan approved and queued; nothing executed.")
 		return nil
 	case "run-fixture":
 		if len(cmd) != 3 {
@@ -151,7 +180,7 @@ func run(args []string) error {
 			return e
 		}
 		for _, t := range rows {
-			fmt.Printf("%s\t%s\t%s\tgit:%s\treview:%s\t%s\n", t.ID, t.ProjectID, t.State,t.GitState,t.ReviewState,t.Instruction)
+			fmt.Printf("%s\t%s\t%s\tgit:%s\treview:%s\t%s\n", t.ID, t.ProjectID, t.State, t.GitState, t.ReviewState, t.Instruction)
 		}
 		return nil
 	case "add":

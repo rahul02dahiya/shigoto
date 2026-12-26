@@ -11,8 +11,8 @@ import (
 
 type Plan struct {
 	TaskID, Hash, Markdown, Kind, BaseSHA string
-	Approved               bool
- ReviewRequired bool
+	Approved                              bool
+	ReviewRequired                        bool
 }
 
 func (s *Store) Get(ctx context.Context, id string) (domain.Task, error) {
@@ -28,7 +28,7 @@ func (s *Store) Get(ctx context.Context, id string) (domain.Task, error) {
 func (s *Store) Plan(ctx context.Context, id string) (Plan, error) {
 	var p Plan
 	var approved sql.NullString
-	err := s.db.QueryRowContext(ctx, "SELECT task_id,hash,markdown,approved_at,kind,base_sha,review_required FROM plans WHERE task_id=?", id).Scan(&p.TaskID, &p.Hash, &p.Markdown, &approved, &p.Kind, &p.BaseSHA,&p.ReviewRequired)
+	err := s.db.QueryRowContext(ctx, "SELECT task_id,hash,markdown,approved_at,kind,base_sha,review_required FROM plans WHERE task_id=?", id).Scan(&p.TaskID, &p.Hash, &p.Markdown, &approved, &p.Kind, &p.BaseSHA, &p.ReviewRequired)
 	p.Approved = approved.Valid
 	return p, err
 }
@@ -54,9 +54,13 @@ func (s *Store) SaveDraftPlan(ctx context.Context, t domain.Task, p Plan) error 
 	if t.State != domain.Draft || p.TaskID != t.ID || p.Hash == "" || p.Markdown == "" {
 		return errors.New("plan requires a valid draft")
 	}
-	if p.Kind==""{p.Kind="fixture"}
- if p.Kind!="fixture"&&p.Kind!="offline-process"{return errors.New("unknown plan kind")}
- tx, err := s.db.BeginTx(ctx, nil)
+	if p.Kind == "" {
+		p.Kind = "fixture"
+	}
+	if p.Kind != "fixture" && p.Kind != "offline-process" {
+		return errors.New("unknown plan kind")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -66,7 +70,7 @@ func (s *Store) SaveDraftPlan(ctx context.Context, t domain.Task, p Plan) error 
 	}
 	t.State = domain.Planning
 	t.Version++
-	if _, err = tx.ExecContext(ctx, "INSERT INTO plans(task_id,hash,markdown,created_at,kind,base_sha,review_required) VALUES(?,?,?,?,?,?,?)", t.ID, p.Hash, p.Markdown, time.Now().UTC().Format(time.RFC3339Nano),p.Kind,p.BaseSHA,p.ReviewRequired); err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO plans(task_id,hash,markdown,created_at,kind,base_sha,review_required) VALUES(?,?,?,?,?,?,?)", t.ID, p.Hash, p.Markdown, time.Now().UTC().Format(time.RFC3339Nano), p.Kind, p.BaseSHA, p.ReviewRequired); err != nil {
 		return err
 	}
 	if err = move(ctx, tx, t, domain.Ready); err != nil {
@@ -111,12 +115,12 @@ func (s *Store) CompleteFixture(ctx context.Context, t domain.Task, hash string)
 		return err
 	}
 	defer tx.Rollback()
-	var storedHash,kind string
+	var storedHash, kind string
 	var approved sql.NullString
-	if err = tx.QueryRowContext(ctx, "SELECT hash,approved_at,kind FROM plans WHERE task_id=?", t.ID).Scan(&storedHash, &approved,&kind); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT hash,approved_at,kind FROM plans WHERE task_id=?", t.ID).Scan(&storedHash, &approved, &kind); err != nil {
 		return err
 	}
-	if storedHash != hash || !approved.Valid || kind!="fixture" {
+	if storedHash != hash || !approved.Valid || kind != "fixture" {
 		return errors.New("fixture requires exact approved plan")
 	}
 	if err = move(ctx, tx, t, domain.Running); err != nil {

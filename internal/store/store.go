@@ -95,11 +95,13 @@ func (s *Store) migrate(ctx context.Context) error {
 		for _, q := range []string{
 			"ALTER TABLE plans ADD COLUMN kind TEXT NOT NULL DEFAULT 'fixture'",
 			"ALTER TABLE plans ADD COLUMN base_sha TEXT NOT NULL DEFAULT ''",
- "ALTER TABLE plans ADD COLUMN review_required INTEGER NOT NULL DEFAULT 0 CHECK(review_required IN (0,1))",
+			"ALTER TABLE plans ADD COLUMN review_required INTEGER NOT NULL DEFAULT 0 CHECK(review_required IN (0,1))",
 			`CREATE TABLE runs (task_id TEXT PRIMARY KEY REFERENCES tasks(id), run_id TEXT NOT NULL UNIQUE, workspace TEXT NOT NULL DEFAULT '', branch TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT, exit_code INTEGER, event_count INTEGER NOT NULL DEFAULT 0, logs TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '')`,
 			"PRAGMA user_version=3",
 		} {
-			if _, err = tx.ExecContext(ctx,q); err!=nil{return err}
+			if _, err = tx.ExecContext(ctx, q); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()
