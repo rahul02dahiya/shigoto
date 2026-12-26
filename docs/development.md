@@ -52,3 +52,11 @@ GET requests with a user-supplied, least-privilege `GITHUB_TOKEN`. It loads
 the authenticated user's assigned open issues, filters pull requests, and
 prints one page; remote write, import/cache and TUI integration are pending.
 No actual GitHub token or authenticated request is used by the tests.
+
+### Execution foundation packages
+
+The scheduler, isolated Git worktree manager and normalized event validator
+are exercised by synthetic unit tests. They are not yet wired into live agent
+execution: a trusted process adapter, sandbox enforcement, durable run leases,
+review and explicit Git approval are still required. Original dirty checkouts
+are preserved; no Git remote write is implemented.
