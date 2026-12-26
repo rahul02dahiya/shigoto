@@ -30,7 +30,7 @@ paths by default; override with `-data` for experiments.
 
 ## Limitations
 
-The foundation does not dispatch real agents, execute shell commands, create worktrees, commit changes, or send notifications. A read-only GitHub issues command and fixture-only plan/approval lifecycle are available from the CLI. Plans are temporarily stored transactionally in SQLite; an editable private Markdown export/revision flow is still planned.
+The foundation does not dispatch networked agents, execute shell-mode commands, commit changes, or send notifications. The approved offline process CLI can create retained Git worktrees and run a compatible local wrapper under bubblewrap. A read-only GitHub issues command and fixture-only plan/approval lifecycle are available from the CLI. Plans are temporarily stored transactionally in SQLite; an editable private Markdown export/revision flow is still planned.
 It does not pretend to support provider capabilities or resume. Those are
 incremental milestones, not claims of a complete or production-ready MVP.
 Tests cover local project isolation, config strictness, optimistic state
@@ -56,7 +56,36 @@ No actual GitHub token or authenticated request is used by the tests.
 ### Execution foundation packages
 
 The scheduler, isolated Git worktree manager and normalized event validator
-are exercised by synthetic unit tests. They are not yet wired into live agent
-execution: a trusted process adapter, sandbox enforcement, durable run leases,
-review and explicit Git approval are still required. Original dirty checkouts
+are exercised by synthetic unit tests. The approved offline process CLI uses the worktree manager, bounded process runner, durable run lease and event validator. The standalone scheduler is not yet wired into a persistent background dispatcher; CLI dispatch enforces database concurrency ceilings. Networked providers, independent review and explicit Git approval remain required. Original dirty checkouts
 are preserved; no Git remote write is implemented.
+
+### Approved offline process adapters (Ubuntu-only)
+
+For a deterministic example, add examples/agents/offline.toml and examples/modes/code.toml to the trusted config lists; set the absolute command to examples/wrappers/offline_fixture.py, make it executable, and enable it. This wrapper is a protocol demonstration, not an AI.
+
+Install bubblewrap using your distribution's trusted package manager separately
+if needed. Configure an explicitly trusted executable implementing stdin JSON
+and stdout JSONL v1, with adapter = "process-jsonl-v1", prompt_transport =
+"stdin-json", output_protocol = "shigoto-jsonl-v1", empty env_allow, and
+compatible read-only or code mode requiring approval. No network, host home
+or credentials are exposed. Custom instruction files, shell mode and review
+dispatch are disabled; native networked provider CLIs require future verified
+adapters. The wrapper may run within the workspace, but only code mode can
+write it. The Git indirection file is protected and host Git metadata is not
+mounted. Repositories with configured external Git filters are refused.
+
+1. Add a draft with an explicit adapter/mode.
+2. `process-plan ID BASE_SHA [--review]` (full commit SHA) creates a preview bound
+   to the project, base, mode, wrapper path/content hash and config.
+3. Review, then `approve ID HASH`.
+4. `run-process ID HASH` invokes only the approved offline wrapper. The
+   `-timeout` global flag (before command) controls foreground timeout;
+   Ctrl+C cancels the owned subprocess group. No unsafe fallback.
+5. `show-run ID` shows observed exit code, event count, capped logs, error
+   and retained workspace. Real test success is not inferred from JSONL.
+
+A crash leaves a durable running record and consumes capacity rather than
+being silently replayed. Use --review to retain an explicit review-pending state after successful execution; no reviewer or approval is fabricated. Manual interrupted recovery and release are not yet
+implemented. No commit/push/merge is implemented, even if the prompt requests
+it. The process runner uses synthetic subprocess tests; actual bubblewrap
+launch requires a compatible host. No real provider or credentials were tested.
