@@ -42,7 +42,7 @@ func (s *Store) StartProcess(ctx context.Context, t domain.Task, hash string, ma
 	if err = tx.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM tasks WHERE state='running')+(SELECT count(*) FROM reviews WHERE state='running')").Scan(&overall); err != nil {
 		return "", err
 	}
-	if err = tx.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM tasks WHERE project_id=? AND state='running')+(SELECT count(*) FROM reviews JOIN tasks ON tasks.id=reviews.task_id WHERE project_id=? AND reviews.state='running')", t.ProjectID,t.ProjectID).Scan(&projectCount); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM tasks WHERE project_id=? AND state='running')+(SELECT count(*) FROM reviews JOIN tasks ON tasks.id=reviews.task_id WHERE project_id=? AND reviews.state='running')", t.ProjectID, t.ProjectID).Scan(&projectCount); err != nil {
 		return "", err
 	}
 	if overall >= maxParallel || projectCount >= maxPerProject {

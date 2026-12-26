@@ -14,24 +14,24 @@ import (
 )
 
 type ReviewContext struct {
- BaseSHA string `json:"baseSha"`
- SnapshotHash string `json:"snapshotHash"`
- Manifest string `json:"manifest"`
- Patch string `json:"trackedPatch"`
+	BaseSHA      string `json:"baseSha"`
+	SnapshotHash string `json:"snapshotHash"`
+	Manifest     string `json:"manifest"`
+	Patch        string `json:"trackedPatch"`
 }
 type Request struct {
- Review *ReviewContext `json:"review,omitempty"`
-	SchemaVersion    int      `json:"schemaVersion"`
-	RunID            string   `json:"runId"`
-	ProjectID        string   `json:"projectId"`
-	TaskID           string   `json:"taskId"`
-	Workspace        string   `json:"workspace"`
-	Prompt           string   `json:"prompt"`
-	ApprovedPlanHash string   `json:"approvedPlanHash"`
-	ModeID           string   `json:"modeId"`
-	ModelID          string   `json:"modelId"`
-	Effort           string   `json:"effort"`
-	AllowedTools     []string `json:"allowedTools"`
+	Review           *ReviewContext `json:"review,omitempty"`
+	SchemaVersion    int            `json:"schemaVersion"`
+	RunID            string         `json:"runId"`
+	ProjectID        string         `json:"projectId"`
+	TaskID           string         `json:"taskId"`
+	Workspace        string         `json:"workspace"`
+	Prompt           string         `json:"prompt"`
+	ApprovedPlanHash string         `json:"approvedPlanHash"`
+	ModeID           string         `json:"modeId"`
+	ModelID          string         `json:"modelId"`
+	Effort           string         `json:"effort"`
+	AllowedTools     []string       `json:"allowedTools"`
 }
 type Event struct {
 	V       int             `json:"v"`

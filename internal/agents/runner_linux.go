@@ -21,11 +21,11 @@ const maxRequest = 128 * 1024
 const maxLog = 16 * 1024
 
 type Result struct {
-	ExitCode   int
-	Terminal   string
-	EventCount int
-	Logs       string
- ReviewVerdict string
+	ExitCode      int
+	Terminal      string
+	EventCount    int
+	Logs          string
+	ReviewVerdict string
 }
 
 type capBuffer struct{ b bytes.Buffer }
@@ -165,7 +165,7 @@ func runCommand(parent context.Context, executable string, args, env []string, r
 	type parseResult struct {
 		events   int
 		terminal string
- verdict string
+		verdict  string
 		log      string
 		err      error
 	}
@@ -178,10 +178,14 @@ func runCommand(parent context.Context, executable string, args, env []string, r
 			p.events++
 			if e.Type == "completed" || e.Type == "failed" {
 				p.terminal = e.Type
- if e.Type=="completed"&&request.Review!=nil {
-  var verdict struct{ReviewVerdict string `json:"reviewVerdict"`}
-  if json.Unmarshal(e.Payload,&verdict)==nil&&(verdict.ReviewVerdict=="approve"||verdict.ReviewVerdict=="changes_requested"){p.verdict=verdict.ReviewVerdict}
- }
+				if e.Type == "completed" && request.Review != nil {
+					var verdict struct {
+						ReviewVerdict string `json:"reviewVerdict"`
+					}
+					if json.Unmarshal(e.Payload, &verdict) == nil && (verdict.ReviewVerdict == "approve" || verdict.ReviewVerdict == "changes_requested") {
+						p.verdict = verdict.ReviewVerdict
+					}
+				}
 			}
 			if e.Type == "log" || e.Type == "progress" {
 				var v struct {
@@ -229,7 +233,7 @@ func runCommand(parent context.Context, executable string, args, env []string, r
 	}
 	result.EventCount = o.p.events
 	result.Terminal = o.p.terminal
- result.ReviewVerdict=o.p.verdict
+	result.ReviewVerdict = o.p.verdict
 	if cmd.ProcessState != nil {
 		result.ExitCode = cmd.ProcessState.ExitCode()
 	}

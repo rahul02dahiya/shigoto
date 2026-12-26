@@ -191,8 +191,10 @@ func (s Service) RunProcess(ctx context.Context, id, hash, leaseRoot string, tim
 			}
 		}
 		saveErr := s.Store.FinishProcess(finalCtx, t.ID, runID, state, result.ExitCode, result.EventCount, gitState, result.Logs, desc)
-		if saveErr!=nil{return errors.Join(failure,saveErr)}
- return errors.Join(failure,s.recordCompletionNotice(finalCtx,t.ID))
+		if saveErr != nil {
+			return errors.Join(failure, saveErr)
+		}
+		return errors.Join(failure, s.recordCompletionNotice(finalCtx, t.ID))
 	}
 	if err = s.Store.RecordWorkspace(ctx, t.ID, runID, filepath.Join(leaseRoot, runID), "shigoto/"+runID); err != nil {
 		return finish(domain.Failed, agents.Result{ExitCode: -1}, "unknown", err)

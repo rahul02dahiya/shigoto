@@ -350,10 +350,16 @@ func (m Model) View() string {
 			if t.GitState == "uncommitted" {
 				suffix += " · uncommitted"
 			}
-			if t.GitState == "committed" {suffix+=" · committed locally"}
- if t.ReviewState == "accepted"{suffix+=" · reviewed"}
- if t.ReviewState == "changes_requested"{suffix+=" · changes requested"}
- if t.ReviewState == "pending" {
+			if t.GitState == "committed" {
+				suffix += " · committed locally"
+			}
+			if t.ReviewState == "accepted" {
+				suffix += " · reviewed"
+			}
+			if t.ReviewState == "changes_requested" {
+				suffix += " · changes requested"
+			}
+			if t.ReviewState == "pending" {
 				suffix += " · review pending"
 			}
 			lines = append(lines, fmt.Sprintf("%s%s · %s%s · %s", prefix, t.ID[:8], t.State, suffix, t.Instruction))
