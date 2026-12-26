@@ -36,7 +36,16 @@ import json, os, pathlib, sys
 r = json.load(sys.stdin)
 assert not os.path.exists(r["prompt"])
 assert "SHIGOTO_SYNTHETIC_SECRET" not in os.environ
-assert pathlib.Path("/workspace/.git").read_bytes() == b""
+try:
+    assert pathlib.Path("/workspace/.git").read_bytes() == b""
+except PermissionError:
+    pass
+try:
+    pathlib.Path("/workspace/.git").write_bytes(b"tamper")
+except OSError:
+    pass
+# Sink writes, if allowed by the host device policy, cannot reach the
+# underlying pointer; the Go test verifies its content remains unchanged.
 assert os.environ["HOME"] == "/home/shigoto"
 def emit(seq, kind):
     print(json.dumps({"v":1,"runId":r["runId"],"seq":seq,"type":kind,"ts":"2026-01-01T00:00:00Z","payload":{}}), flush=True)
