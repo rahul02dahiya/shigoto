@@ -1,0 +1,9 @@
+schema_version = 1
+id = "fake"
+enabled = true
+adapter = "fake"
+supported_modes = ["plan"]
+models = ["fixture"]
+reasoning_efforts = ["low"]
+supports_resume = false
+supports_pause = false

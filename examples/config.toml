@@ -1,0 +1,14 @@
+# Copy and edit explicitly; paths are relative to this file.
+schema_version = 1
+agent_files = ["agents/fake.toml"]
+mode_files = ["modes/plan.toml"]
+max_parallel = 3
+max_per_project = 2
+notifications = false
+
+# Add an actual project only after checking its canonical local root:
+# [[projects]]
+# id = "demo"
+# root = "/absolute/path/to/project"
+# source = "local"
+# default_branch = "main"
