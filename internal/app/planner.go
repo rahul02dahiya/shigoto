@@ -51,7 +51,7 @@ func (s Service) FixturePlan(ctx context.Context, id string) (store.Plan, error)
 	if err != nil {
 		return store.Plan{}, err
 	}
-	p := store.Plan{TaskID: id, Hash: hash, Markdown: markdown,Kind:"fixture"}
+	p := store.Plan{TaskID: id, Hash: hash, Markdown: markdown, Kind: "fixture"}
 	return p, s.Store.SaveDraftPlan(ctx, t, p)
 }
 func (s Service) checkPlan(ctx context.Context, id, hash string) (domain.Task, error) {
@@ -67,7 +67,7 @@ func (s Service) checkPlan(ctx context.Context, id, hash string) (domain.Task, e
 	if err != nil {
 		return t, err
 	}
-	if p.Kind!="fixture" || hash != actual || hash != p.Hash {
+	if p.Kind != "fixture" || hash != actual || hash != p.Hash {
 		return t, errors.New("plan or config changed; approval invalid")
 	}
 	return t, nil
