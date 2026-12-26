@@ -25,7 +25,7 @@ cp -r examples /tmp/shigoto-config
 
 The example fake agent is only a registered fixture; no paid model or subprocess
 is launched. `Ctrl+P` switches project, `Ctrl+N` switches view, `Ctrl+R`
-refreshes, Enter saves a draft, and `Ctrl+C` exits. The database uses XDG data
+refreshes, Ctrl+Up/Down selects a task, Enter saves a draft, and `Ctrl+C` exits. After selecting a fake-agent draft, type `/plan` to preview the fixture plan, scroll using Ctrl+U/D, then explicitly type `/approve` and `/run-fixture` from Plans; real execution remains disabled. The database uses XDG data
 paths by default; override with `-data` for experiments.
 
 ## Limitations

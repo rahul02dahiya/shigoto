@@ -20,7 +20,15 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
 	}
-	// Pre-create database privately before SQLite opens it.
+	// Pre-create database privately before SQLite opens it. An existing
+	// unexpected/symlinked or group-readable DB is never silently reused.
+	if info, statErr := os.Lstat(path); statErr == nil {
+		if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+			return nil, errors.New("database must be a regular private file (0600)")
+		}
+	} else if !os.IsNotExist(statErr) {
+		return nil, statErr
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
