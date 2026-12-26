@@ -34,7 +34,7 @@ func(m Model)active()string{
 }
 func(m Model)refresh()tea.Cmd{
  p:=m.active();s:=m.service.Store
- return func()tea.Msg{rows,err:=s.List(context.Background(),p);return snapshot{rows,p,err}}
+ return func()tea.Msg{if p==""{return snapshot{project:p}};rows,err:=s.List(context.Background(),p);return snapshot{rows,p,err}}
 }
 func(m Model)Init()tea.Cmd{return m.refresh()}
 func(m Model)Update(msg tea.Msg)(tea.Model,tea.Cmd){
@@ -99,8 +99,8 @@ func(m Model)View()string{
  case "Agents","Settings":
   for _,a:=range m.service.Config.Agents{lines=append(lines,fmt.Sprintf("%s [%s] enabled=%t (execution not implemented)",a.ID,a.Adapter,a.Enabled))}
   if len(lines)==0{lines=append(lines,"No agents configured.")}
- case "Plans":lines=append(lines,"Plan generation and approval are not implemented yet.")
- case "Issues":lines=append(lines,"GitHub integration is not implemented yet. Local drafts:")
+ case "Plans":lines=append(lines,"Fixture planning and approval available via CLI; real agent planning pending.")
+ case "Issues":lines=append(lines,"Assigned GitHub issues available via read-only CLI; local drafts:")
   fallthrough
  default:
   for _,t:=range m.tasks{lines=append(lines,fmt.Sprintf("%s · %s · %s",t.ID[:8],t.State,t.Instruction))}

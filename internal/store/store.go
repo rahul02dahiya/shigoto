@@ -33,7 +33,7 @@ func(s *Store)migrate(ctx context.Context)error{
  }
  tx,err:=s.db.BeginTx(ctx,nil);if err!=nil{return err};defer tx.Rollback()
  var v int;if err=tx.QueryRowContext(ctx,"PRAGMA user_version").Scan(&v);err!=nil{return err}
- if v>1{return fmt.Errorf("unsupported database schema %d",v)}
+ if v>2{return fmt.Errorf("unsupported database schema %d",v)}
  if v==0 {
   for _,q:=range []string{
    `CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, root TEXT NOT NULL UNIQUE, source TEXT NOT NULL, repo TEXT NOT NULL, base_ref TEXT NOT NULL)`,
@@ -44,11 +44,18 @@ func(s *Store)migrate(ctx context.Context)error{
    "PRAGMA user_version=1",
   }{if _,err=tx.ExecContext(ctx,q);err!=nil{return err}}
  }
+ if v<2 {
+  for _,q:=range []string{
+   `CREATE TABLE plans (task_id TEXT PRIMARY KEY REFERENCES tasks(id), hash TEXT NOT NULL, markdown TEXT NOT NULL, created_at TEXT NOT NULL, approved_at TEXT)`,
+   "PRAGMA user_version=2",
+  }{if _,err=tx.ExecContext(ctx,q);err!=nil{return err}}
+ }
  return tx.Commit()
 }
 func(s *Store)Register(ctx context.Context,p domain.Project)error{
- _,err:=s.db.ExecContext(ctx,`INSERT INTO projects(id,name,root,source,repo,base_ref) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,root=excluded.root,source=excluded.source,repo=excluded.repo,base_ref=excluded.base_ref`,p.ID,p.Name,p.Root,p.Source,p.Repo,p.DefaultBranch)
- return err
+ res,err:=s.db.ExecContext(ctx,`INSERT INTO projects(id,name,root,source,repo,base_ref) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,source=excluded.source,repo=excluded.repo,base_ref=excluded.base_ref WHERE projects.root=excluded.root`,p.ID,p.Name,p.Root,p.Source,p.Repo,p.DefaultBranch)
+ if err!=nil{return err};n,err:=res.RowsAffected();if err!=nil{return err};if n!=1{return errors.New("project root changed; use a new project ID")}
+ return nil
 }
 func(s *Store)Create(ctx context.Context,t domain.Task)(domain.Task,error){
  var err error;t.ID,err=domain.ID();if err!=nil{return t,err}
@@ -61,6 +68,8 @@ func(s *Store)Create(ctx context.Context,t domain.Task)(domain.Task,error){
  return t,tx.Commit()
 }
 func(s *Store)Transition(ctx context.Context,id string,version int,to domain.State)error{
+ if to==domain.Queued||to==domain.Running||to==domain.Completed{return errors.New("execution transitions require bound approval")}
+
  tx,err:=s.db.BeginTx(ctx,nil);if err!=nil{return err};defer tx.Rollback()
  var project string;var from domain.State;var observed int
  if err=tx.QueryRowContext(ctx,"SELECT project_id,state,version FROM tasks WHERE id=?",id).Scan(&project,&from,&observed);err!=nil{return err}

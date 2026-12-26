@@ -30,11 +30,25 @@ paths by default; override with `-data` for experiments.
 
 ## Limitations
 
-The initial code does not dispatch agents, read GitHub, generate plans, execute
-shell commands, create worktrees, approve or commit changes, or send notifications.
+The foundation does not dispatch real agents, execute shell commands, create worktrees, commit changes, or send notifications. A read-only GitHub issues command and fixture-only plan/approval lifecycle are available from the CLI. Plans are temporarily stored transactionally in SQLite; an editable private Markdown export/revision flow is still planned.
 It does not pretend to support provider capabilities or resume. Those are
 incremental milestones, not claims of a complete or production-ready MVP.
 Tests cover local project isolation, config strictness, optimistic state
 transitions, event persistence and the command composer; GitHub Actions uses
 synthetic data only, with read-only workflow permissions.
 
+
+### Fixture and read-only issue commands
+
+Select the fake agent and plan mode explicitly when adding a draft.
+Copy the full task ID from the output, then run `fixture-plan ID`. Review
+the Markdown and copy the exact hash. `approve ID HASH` queues only the
+fixture; `run-fixture ID HASH` records synthetic completion. No external
+AI request, actual repository read, file edit or test execution occurs.
+An incompatible or changed config invalidates a fixture approval.
+
+For a configured GitHub project, `-project ID issues [PAGE]` performs only
+GET requests with a user-supplied, least-privilege `GITHUB_TOKEN`. It loads
+the authenticated user's assigned open issues, filters pull requests, and
+prints one page; remote write, import/cache and TUI integration are pending.
+No actual GitHub token or authenticated request is used by the tests.

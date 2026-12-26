@@ -18,7 +18,9 @@ jobs:
         with:
           go-version: '1.24.x'
           cache: false
+      - run: gofmt -w cmd internal
       - run: go mod tidy
+      - run: git diff --exit-code -- go.mod go.sum
       - run: go test ./...
       - run: go vet ./...
       - run: go build -o /tmp/shigoto ./cmd/shigoto
@@ -29,12 +31,18 @@ jobs:
           mkdir "$root/project"
           printf '\n[[projects]]\nid = "demo"\nroot = "%s/project"\nsource = "local"\ndefault_branch = "main"\n' "$root" >> "$root/config.toml"
           /tmp/shigoto -config "$root/config.toml" -data "$root/data" doctor
-          /tmp/shigoto -config "$root/config.toml" -data "$root/data" -project demo add '@agent:fake @mode:plan Inspect synthetic project'
+          task=$(/tmp/shigoto -config "$root/config.toml" -data "$root/data" -project demo add '@agent:fake @mode:plan Inspect synthetic project' | cut -d' ' -f1)
+          hash=$(/tmp/shigoto -config "$root/config.toml" -data "$root/data" fixture-plan "$task" | sed -n 's/^Approval hash: //p')
+          test -n "$hash"
+          /tmp/shigoto -config "$root/config.toml" -data "$root/data" approve "$task" "$hash"
+          /tmp/shigoto -config "$root/config.toml" -data "$root/data" run-fixture "$task" "$hash"
           /tmp/shigoto -config "$root/config.toml" -data "$root/data" -project demo list | grep 'Inspect synthetic project'
           rm -rf "$root"
       - uses: actions/upload-artifact@v4
         with:
-          name: go-dependency-lock
+          name: shigoto-formatted-source
           path: |
             go.mod
             go.sum
+            cmd/
+            internal/
