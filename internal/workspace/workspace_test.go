@@ -93,3 +93,39 @@ func TestRepositoryExternalFilterRejected(t *testing.T) {
 		t.Fatal("external filter permitted")
 	}
 }
+
+func TestLocalCommitRejectsNormalizedUnapprovedBlob(t *testing.T) {
+	root := t.TempDir()
+	ctx := context.Background()
+	cmd := func(args ...string) string {
+		t.Helper()
+		b, e := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput()
+		if e != nil {
+			t.Fatalf("%v %s", e, b)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	cmd("init", "-b", "main")
+	cmd("config", "user.email", "fixture@example.invalid")
+	cmd("config", "user.name", "Fixture")
+	cmd("config", "core.autocrlf", "true")
+	cmd("commit", "--allow-empty", "-m", "fixture")
+	base := cmd("rev-parse", "HEAD")
+	ws, err := Prepare(ctx, root, t.TempDir(), "normalization", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(ws.Path, "crlf.txt"), []byte("alpha\r\nbeta\r\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := Inspect(ctx, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = LocalCommit(ctx, ws, snap.Hash, "must not normalize"); err == nil || !strings.Contains(err.Error(), "staged blob differs") {
+		t.Fatalf("expected normalization rejection, got %v", err)
+	}
+	if cmd("rev-parse", ws.Branch) != base {
+		t.Fatal("branch changed despite rejected blob")
+	}
+}

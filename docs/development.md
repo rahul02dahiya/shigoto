@@ -132,7 +132,7 @@ worktree. No provider credentials or network.
    approved file manifest. Requested review must be accepted for the same exact
    snapshot; no hidden approval or automatic commit.
 5. Run `commit-local ID HASH` to explicitly authorize staging only the previewed
-   paths and creating one local commit. A stale hash, staged files already
+   paths, verifying immutable staged tree/blob bytes and applying one local parent-bound commit with compare-and-swap. Git normalization that changes reviewed bytes is refused. A stale hash, staged files already
    present, external filters, suspicious credentials paths, or changed branch
    fail closed. Set Git repository-local user.name and user.email yourself.
    Git hooks and signing are disabled for this scoped action; never push/merge.
