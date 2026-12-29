@@ -1,0 +1,10 @@
+schema_version = 1
+id = "codex"
+enabled = false
+adapter = "native-cli-v1"
+provider = "codex"
+command = "/absolute/path/to/codex"
+auth_mode = "session"
+native_trust = false
+model = ""
+supported_modes = ["plan", "code"]
