@@ -1,0 +1,25 @@
+//go:build linux
+package app
+import("context";"os";"os/exec";"path/filepath";"strings";"testing";"time";"github.com/rahul02dahiya/shigoto/internal/config";"github.com/rahul02dahiya/shigoto/internal/store";"github.com/rahul02dahiya/shigoto/internal/domain")
+func TestNativeProcessApprovalAndRetainedChanges(t *testing.T){
+ ctx:=context.Background();root:=t.TempDir()
+ git:=func(args ...string)string{t.Helper();b,e:=exec.Command("/usr/bin/git",append([]string{"-C",root},args...)...).CombinedOutput();if e!=nil{t.Fatalf("%v %s",e,b)};return strings.TrimSpace(string(b))}
+ git("init","-b","main");git("config","user.name","Fixture");git("config","user.email","fixture@example.invalid");git("commit","--allow-empty","-m","fixture");base:=git("rev-parse","HEAD")
+ executable:=filepath.Join(t.TempDir(),"native-fixture")
+ script:="#!/bin/sh\ncat >/dev/null\nprintf fixture > result.txt\nprintf '%s\\n' '{\"type\":\"turn.completed\"}'\n"
+ if err:=os.WriteFile(executable,[]byte(script),0700);err!=nil{t.Fatal(err)}
+ db,err:=store.Open(ctx,filepath.Join(t.TempDir(),"state.db"));if err!=nil{t.Fatal(err)};defer db.Close()
+ s:=Service{Store:db,Config:config.Config{Main:config.Main{MaxParallel:1,MaxPerProject:1,Projects:[]config.Project{{ID:"test",Root:root,Source:"local"}}},Agents:[]config.Agent{{ID:"native",Enabled:true,Adapter:"native-cli-v1",Provider:"codex",AuthMode:"session",NativeTrust:true,Command:executable,SupportedModes:[]string{"code"}}},Modes:[]config.Mode{{ID:"code",WritesWorkspace:true,RequiresApproval:true}}}}
+ if err=s.RegisterProjects(ctx);err!=nil{t.Fatal(err)}
+ task,err:=s.CreateDraft(ctx,"test","@agent:native @mode:code synthetic only");if err!=nil{t.Fatal(err)}
+ p,err:=s.ProcessPlan(ctx,task.ID,base,false);if err!=nil{t.Fatal(err)}
+ if !strings.Contains(p.Markdown,"Native CLI")||!strings.Contains(p.Markdown,"may cost money"){t.Fatal(p.Markdown)}
+ if err=s.RunProcess(ctx,task.ID,p.Hash,t.TempDir(),time.Second);err==nil{t.Fatal("unapproved run")}
+ if err=s.ApproveProcess(ctx,task.ID,p.Hash);err!=nil{t.Fatal(err)}
+ if err=s.RunProcess(ctx,task.ID,p.Hash,t.TempDir(),5*time.Second);err!=nil{t.Fatal(err)}
+ current,err:=db.Get(ctx,task.ID);if err!=nil||current.State!=domain.Completed||current.GitState!="uncommitted"{t.Fatalf("%+v %v",current,err)}
+ run,err:=db.GetRun(ctx,task.ID);if err!=nil{t.Fatal(err)}
+ if b,err:=os.ReadFile(filepath.Join(run.Workspace,"result.txt"));err!=nil||string(b)!="fixture"{t.Fatal("missing retained result")}
+ if _,err=os.Stat(filepath.Join(root,"result.txt"));!os.IsNotExist(err){t.Fatal("original checkout changed")}
+ if git("rev-parse","HEAD")!=base{t.Fatal("original branch advanced")}
+}
