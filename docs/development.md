@@ -154,7 +154,7 @@ Never enable for untrusted configuration or use privilege bypass flags.
 Default auth_mode="session" passes normal HOME/XDG/keyring environment,
 not provider API keys. For auth_mode="api_key" export only the matching
 OPENAI_API_KEY, ANTHROPIC_API_KEY or GEMINI_API_KEY in your own shell; the key
-is not stored in config, plan or DB. Both authentication modes invoke the installed official vendor CLI; API-key mode is not an independent HTTP/model API client. Provider-specific login/key selection and prior one-time key approval still apply. Gemini headless session support
+is not stored in config, plan or DB. Both authentication modes invoke the installed official vendor CLI; API-key mode is not an independent HTTP/model API client. Provider-specific login/key selection and prior one-time key approval still apply; Shigoto does not independently verify billing identity. For Codex, this adapter forwards OPENAI_API_KEY (not CODEX_API_KEY). Official Codex documentation recommends CODEX_API_KEY for one-invocation overrides; for this adapter, select the intended API-key login yourself using `printenv OPENAI_API_KEY | codex login --with-api-key`, then check `codex login status` before enabling. A saved session alone or an exported key does not establish which billing account the installed provider will use. Do not change an existing login unless you intend to switch accounts. See https://developers.openai.com/codex/auth/ and https://developers.openai.com/codex/noninteractive/. Gemini headless session support
 depends on installed version/account, and Google is transitioning CLI access;
 see https://geminicli.com/docs/get-started/authentication/.
 Set model to an actual available model or leave it empty for the provider
