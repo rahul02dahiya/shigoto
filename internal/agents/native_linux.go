@@ -76,7 +76,7 @@ func nativeEnv(a config.Agent) ([]string, []string, error) {
 	var key string
 	switch a.Provider {
 	case "codex":
-		key = "OPENAI_API_KEY"
+		key = "CODEX_API_KEY"
 	case "claude":
 		key = "ANTHROPIC_API_KEY"
 	case "gemini":
@@ -85,7 +85,13 @@ func nativeEnv(a config.Agent) ([]string, []string, error) {
 		return nil, nil, errors.New("unknown provider")
 	}
 	value, ok := os.LookupEnv(key)
+	if a.Provider == "codex" && (!ok || strings.TrimSpace(value) == "") {
+		value, ok = os.LookupEnv("OPENAI_API_KEY")
+	}
 	if !ok || strings.TrimSpace(value) == "" {
+		if a.Provider == "codex" {
+			return nil, nil, errors.New("set CODEX_API_KEY or OPENAI_API_KEY in your shell")
+		}
 		return nil, nil, fmt.Errorf("set %s in your shell", key)
 	}
 	env = append(env, key+"="+value)

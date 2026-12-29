@@ -61,3 +61,36 @@ func TestNativeAuthenticationAndOptIn(t *testing.T) {
 		t.Fatal("untrusted native accepted")
 	}
 }
+
+func TestCodexInvocationKey(t *testing.T) {
+	a := config.Agent{Adapter: "native-cli-v1", Provider: "codex", AuthMode: "api_key", NativeTrust: true}
+	t.Setenv("CODEX_API_KEY", "codex-fixture-value")
+	t.Setenv("OPENAI_API_KEY", "openai-fixture-value")
+	t.Setenv("ANTHROPIC_API_KEY", "unrelated-fixture-value")
+	check := func(want string) {
+		t.Helper()
+		env, secret, err := nativeEnv(a)
+		joined := strings.Join(env, "\n")
+		if err != nil || len(secret) != 1 || secret[0] != want ||
+			!strings.Contains(joined, "CODEX_API_KEY="+want) ||
+			strings.Contains(joined, "OPENAI_API_KEY=") ||
+			strings.Contains(joined, "ANTHROPIC_API_KEY=") {
+			t.Fatal("incorrect scoped Codex invocation key")
+		}
+	}
+	check("codex-fixture-value")
+	t.Setenv("CODEX_API_KEY", "")
+	check("openai-fixture-value")
+	t.Setenv("OPENAI_API_KEY", "")
+	if _, _, err := nativeEnv(a); err == nil {
+		t.Fatal("missing credential accepted")
+	}
+	t.Setenv("CODEX_API_KEY", "codex-fixture-value")
+	t.Setenv("OPENAI_API_KEY", "openai-fixture-value")
+	a.AuthMode = "session"
+	env, secret, err := nativeEnv(a)
+	joined := strings.Join(env, "\n")
+	if err != nil || len(secret) != 0 || strings.Contains(joined, "API_KEY=") {
+		t.Fatal("session credential leaked")
+	}
+}
