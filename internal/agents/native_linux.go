@@ -188,7 +188,7 @@ func parseAGY(data []byte, expectedCwd string) (string, error) {
 		}
 		var row struct {
 			Event string `json:"event"`
-			Init struct {
+			Init  struct {
 				Cwd            string `json:"cwd"`
 				PermissionMode string `json:"permission_mode"`
 			} `json:"init"`
