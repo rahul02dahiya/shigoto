@@ -146,3 +146,46 @@ commands. A controlled synthetic end-to-end test exercises the two different
 wrappers, approval hashes, metadata protection, original dirty checkout,
 review staleness and resulting verified local commit. No external provider
 was invoked.
+
+### Native CLI adapters (Arch/Linux, explicit opt-in)
+
+Register examples/agents/codex.toml, claude.toml or gemini.toml in agent_files
+and the plan/code modes in mode_files. Install and sign in to each vendor's
+official CLI yourself. Set command to its actual absolute executable
+(`command -v codex`, etc.), enabled=true and native_trust=true. The native
+process is a trusted, networked CLI using its own permission enforcement,
+not the offline bubblewrap sandbox. Review provider local settings/plugins,
+managed policies, repository instructions and login before enabling.
+Never enable for untrusted configuration or use privilege bypass flags.
+
+Default auth_mode="session" passes normal HOME/XDG/keyring environment,
+not provider API keys. For auth_mode="api_key" export only the matching
+OPENAI_API_KEY, ANTHROPIC_API_KEY or GEMINI_API_KEY in your own shell; the key
+is not stored in config, plan or DB. Provider-specific login/key selection
+and prior one-time key approval still apply. Gemini headless session support
+depends on installed version/account, and Google is transitioning CLI access;
+see https://geminicli.com/docs/get-started/authentication/.
+Set model to an actual available model or leave it empty for the provider
+default. No secret or arbitrary argument interpolation.
+
+Use the existing add, process-plan, approve and run-process commands with an
+explicit @agent:codex (or claude/gemini) and @mode:plan/code. The plan binds
+the exact executable hash, configured provider, auth mode and model. Native
+execution sends user-approved context to the chosen provider, may consume
+quota or incur charges, and opens only a retained worktree as cwd. Codex
+uses read-only/workspace-write; Claude uses plan/acceptEdits with limited
+file tools and no MCP; Gemini uses plan/auto_edit and sandbox. These are
+provider-controlled constraints, not an independently verified full host
+sandbox. No automatic approval bypass or provider fallback. Output captures
+only structured final responses, not raw tool events or stderr. Missing
+completion/errors fail closed. Native review execution is not yet wired;
+an offline independent reviewer remains available.
+
+Official references:
+- https://developers.openai.com/codex/cli
+- https://code.claude.com/docs/en/cli-reference
+- https://geminicli.com/docs/cli/headless/
+- https://geminicli.com/docs/cli/sandbox/
+
+Only controlled fake executables and parser fixtures are used in CI.
+No actual signed-in CLI or paid API request was used by development tests.
