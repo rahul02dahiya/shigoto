@@ -50,7 +50,7 @@ func run(args []string) error {
 	}
 	if cmd[0] == "doctor" {
 		fmt.Printf("Config valid: %d projects, %d agents, %d modes; primary=%q\n", len(cfg.Main.Projects), len(cfg.Agents), len(cfg.Modes), cfg.Main.Primary)
-		fmt.Println("Foundation build: fixture and approved offline process CLI; networked provider execution disabled.")
+		fmt.Println("Foundation build: fixture, offline process, and explicitly trusted native provider CLI.")
 		return nil
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -148,7 +148,7 @@ func run(args []string) error {
 		if e := s.RunProcess(ctx, cmd[1], cmd[2], filepath.Join(*data, "worktrees"), *timeout); e != nil {
 			return e
 		}
-		fmt.Println("Offline wrapper completed; retained workspace, no commit or push. View show-run.")
+		fmt.Println("Execution completed; retained workspace, no automatic commit or push. View show-run.")
 		return nil
 	case "show-run":
 		if len(cmd) != 2 {
