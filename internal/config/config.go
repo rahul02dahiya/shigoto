@@ -209,7 +209,7 @@ func Load(path string) (Config, error) {
 			return c, fmt.Errorf("agent %s: invalid process protocol", a.ID)
 		}
 		if a.Adapter == "native-cli-v1" {
-			if a.Provider != "codex" && a.Provider != "claude" && a.Provider != "gemini" {
+			if a.Provider != "codex" && a.Provider != "claude" && a.Provider != "gemini" && a.Provider != "agy" {
 				return c, fmt.Errorf("agent %s: invalid native provider", a.ID)
 			}
 			if a.AuthMode != "session" && a.AuthMode != "api_key" {

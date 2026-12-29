@@ -44,6 +44,16 @@ func NativeArgs(a config.Agent, writes bool) ([]string, error) {
 			mode, tools = "acceptEdits", "Read,Glob,Grep,Edit,Write"
 		}
 		args = []string{"--print", "--output-format", "json", "--permission-mode", mode, "--tools", tools, "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--no-session-persistence"}
+	case "agy":
+		mode, modelProvider := "plan", ""
+		if writes {
+			mode = "accept-edits"
+		}
+		if a.AuthMode == "api_key" {
+			modelProvider = "gemini"
+		}
+		settings := `{"toolPermission":"request-review","modelProvider":"` + modelProvider + `"}`
+		args = []string{"--no-server", "--input-format", "stream-json", "--output-format", "stream-json", "--mode", mode, "--sandbox", "--disable-slash-commands", "--settings", settings}
 	case "gemini":
 		mode := "plan"
 		if writes {
@@ -79,7 +89,7 @@ func nativeEnv(a config.Agent) ([]string, []string, error) {
 		key = "CODEX_API_KEY"
 	case "claude":
 		key = "ANTHROPIC_API_KEY"
-	case "gemini":
+	case "gemini", "agy":
 		key = "GEMINI_API_KEY"
 	default:
 		return nil, nil, errors.New("unknown provider")
@@ -155,6 +165,8 @@ func parseNative(provider string, data []byte) (string, error) {
 			return "", errors.New("Claude did not report successful result")
 		}
 		return row.Result, nil
+	case "agy":
+		return parseAGY(data, "")
 	case "gemini":
 		var row struct {
 			Response *string         `json:"response"`
@@ -167,6 +179,59 @@ func parseNative(provider string, data []byte) (string, error) {
 	}
 	return "", errors.New("unknown provider")
 }
+func parseAGY(data []byte, expectedCwd string) (string, error) {
+	initialized, completed := false, false
+	var answer string
+	for _, line := range bytes.Split(data, []byte("\n")) {
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue
+		}
+		var row struct {
+			Event string `json:"event"`
+			Init struct {
+				Cwd            string `json:"cwd"`
+				PermissionMode string `json:"permission_mode"`
+			} `json:"init"`
+			Step struct {
+				ToolInfo struct {
+					Error json.RawMessage `json:"error"`
+				} `json:"tool_info"`
+			} `json:"step_update"`
+			Result struct {
+				Status   string  `json:"status"`
+				Response *string `json:"response"`
+				Error    string  `json:"error"`
+				NumTurns int     `json:"num_turns"`
+			} `json:"result"`
+		}
+		if completed || json.Unmarshal(line, &row) != nil {
+			return "", errors.New("invalid Antigravity event sequence")
+		}
+		switch row.Event {
+		case "init":
+			if initialized || row.Init.PermissionMode != "request-review" || !filepath.IsAbs(row.Init.Cwd) || (expectedCwd != "" && filepath.Clean(row.Init.Cwd) != filepath.Clean(expectedCwd)) {
+				return "", errors.New("Antigravity permission or workspace mismatch")
+			}
+			initialized = true
+		case "step_update":
+			if !initialized || (len(row.Step.ToolInfo.Error) > 0 && string(row.Step.ToolInfo.Error) != "null") {
+				return "", errors.New("Antigravity tool or event failure")
+			}
+		case "result":
+			if !initialized || row.Result.Status != "SUCCESS" || row.Result.NumTurns != 1 || row.Result.Response == nil || row.Result.Error != "" {
+				return "", errors.New("Antigravity did not report successful single-turn completion")
+			}
+			answer, completed = *row.Result.Response, true
+		default:
+			return "", errors.New("unknown Antigravity event")
+		}
+	}
+	if !completed {
+		return "", errors.New("Antigravity completion event missing")
+	}
+	return answer, nil
+}
+
 func RunNative(parent context.Context, a config.Agent, executable, worktree, prompt string, writes bool, timeout time.Duration) (Result, error) {
 	result := Result{ExitCode: -1}
 	args, err := NativeArgs(a, writes)
@@ -186,11 +251,21 @@ func RunNative(parent context.Context, a config.Agent, executable, worktree, pro
 	cmd.Dir = worktree
 	cmd.Env = env
 	cmd.Stdin = strings.NewReader(prompt)
+	if a.Provider == "agy" {
+		encoded, err := json.Marshal(map[string]any{"event": "user", "message": map[string]string{"content": prompt}})
+		if err != nil {
+			return result, err
+		}
+		cmd.Stdin = bytes.NewReader(append(encoded, '\n'))
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 2 * time.Second
-	var stdout outputLimit
+	var stdout, stderr outputLimit
 	cmd.Stdout = &stdout
+	if a.Provider == "agy" {
+		cmd.Stderr = &stderr
+	}
 	// Do not retain raw native stderr or events: these can include authentication
 	// diagnostics and tool payloads. Only the structured final response is kept.
 	err = cmd.Run()
@@ -206,7 +281,13 @@ func RunNative(parent context.Context, a config.Agent, executable, worktree, pro
 	if stdout.overflow {
 		return result, errors.New("native response exceeds output limit")
 	}
+	if a.Provider == "agy" && (stderr.overflow || len(bytes.TrimSpace(stderr.buf.Bytes())) > 0) {
+		return result, errors.New("Antigravity emitted diagnostics; permissions or execution may be incomplete")
+	}
 	answer, err := parseNative(a.Provider, stdout.buf.Bytes())
+	if a.Provider == "agy" {
+		answer, err = parseAGY(stdout.buf.Bytes(), worktree)
+	}
 	if err != nil {
 		return result, err
 	}
