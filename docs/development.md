@@ -25,12 +25,12 @@ cp -r examples /tmp/shigoto-config
 
 The example fake agent is only a registered fixture; no paid model or subprocess
 is launched. `Ctrl+P` switches project, `Ctrl+N` switches view, `Ctrl+R`
-refreshes, Ctrl+Up/Down selects a task, Enter saves a draft, and `Ctrl+C` exits. After selecting a fake-agent draft, type `/plan` to preview the fixture plan, scroll using Ctrl+U/D, then explicitly type `/approve` and `/run-fixture` from Plans; real execution remains disabled. The database uses XDG data
+refreshes, Ctrl+Up/Down selects a task, Enter saves a draft, and `Ctrl+C` exits. After selecting a fake-agent draft, type `/plan` to preview the fixture plan, scroll using Ctrl+U/D, then explicitly type `/approve` and `/run-fixture` from Plans; this TUI fixture path does not execute a real provider. Native provider execution is currently available through explicit CLI commands, not TUI dispatch. The database uses XDG data
 paths by default; override with `-data` for experiments.
 
 ## Limitations
 
-The foundation does not dispatch networked agents, execute shell-mode commands, or push/merge. Local commits are available only via a separate content-bound approval; local Ubuntu desktop notifications are best effort. The approved offline process CLI can create retained Git worktrees and run a compatible local wrapper under bubblewrap. A read-only GitHub issues command and fixture-only plan/approval lifecycle are available from the CLI. Plans are temporarily stored transactionally in SQLite; an editable private Markdown export/revision flow is still planned.
+The fixture and offline process paths do not dispatch networked agents. Native Codex, Claude and Gemini CLI adapters are separately available as an explicit opt-in (see below). Shell-mode commands and push/merge are not implemented. Local commits are available only via a separate content-bound approval; local Ubuntu desktop notifications are best effort. The approved offline process CLI can create retained Git worktrees and run a compatible local wrapper under bubblewrap. A read-only GitHub issues command and fixture-only plan/approval lifecycle are available from the CLI. Plans are temporarily stored transactionally in SQLite; an editable private Markdown export/revision flow is still planned.
 It does not pretend to support provider capabilities or resume. Those are
 incremental milestones, not claims of a complete or production-ready MVP.
 Tests cover local project isolation, config strictness, optimistic state
@@ -56,7 +56,7 @@ No actual GitHub token or authenticated request is used by the tests.
 ### Execution foundation packages
 
 The scheduler, isolated Git worktree manager and normalized event validator
-are exercised by synthetic unit tests. The approved offline process CLI uses the worktree manager, bounded process runner, durable run lease and event validator. The standalone scheduler is not yet wired into a persistent background dispatcher; CLI dispatch enforces database concurrency ceilings. Networked providers and durable background scheduling remain required. Independent offline review and explicit local commit are available below. Original dirty checkouts
+are exercised by synthetic unit tests. The approved offline process CLI uses the worktree manager, bounded process runner, durable run lease and event validator. The standalone scheduler is not yet wired into a persistent background dispatcher; CLI dispatch enforces database concurrency ceilings. Native networked CLI adapters are available below; durable background scheduling remains required. Independent offline review and explicit local commit are available below. Original dirty checkouts
 are preserved; no Git remote write is implemented.
 
 ### Approved offline process adapters (Ubuntu-only)
@@ -68,8 +68,7 @@ if needed. Configure an explicitly trusted executable implementing stdin JSON
 and stdout JSONL v1, with adapter = "process-jsonl-v1", prompt_transport =
 "stdin-json", output_protocol = "shigoto-jsonl-v1", empty env_allow, and
 compatible read-only or code mode requiring approval. No network, host home
-or credentials are exposed. Custom instruction files and shell mode are disabled; native networked provider CLIs require future verified
-adapters. The wrapper may run within the workspace, but only code mode can
+or credentials are exposed. Custom instruction files and shell mode are disabled on this offline path; native networked provider CLIs use the separate opt-in adapter described below. The wrapper may run within the workspace, but only code mode can
 write it. The Git indirection file is protected and host Git metadata is not
 mounted. Repositories with configured external Git filters are refused.
 
@@ -77,7 +76,7 @@ mounted. Repositories with configured external Git filters are refused.
 2. `process-plan ID BASE_SHA [--review]` (full commit SHA) creates a preview bound
    to the project, base, mode, wrapper path/content hash and config.
 3. Review, then `approve ID HASH`.
-4. `run-process ID HASH` invokes only the approved offline wrapper. The
+4. For this offline configuration, `run-process ID HASH` invokes only the approved offline wrapper. The
    `-timeout` global flag (before command) controls foreground timeout;
    Ctrl+C cancels the owned subprocess group. No unsafe fallback.
 5. `show-run ID` shows observed exit code, event count, capped logs, error
@@ -95,15 +94,9 @@ CLI and pseudo-terminal launch using synthetic projects. Controlled child
 process fixtures test actual subprocess exit, timeout, cancellation, malformed
 JSONL, and bounded logs. The host-dependent bubblewrap integration test runs
 only if the trusted package and user namespaces permit it; otherwise it
-reports a skip and the execution path stays fail-closed. A named paid/remote
-provider is not yet integrated.
+reports a skip and the execution path stays fail-closed. Named Codex, Claude and Gemini native CLI integrations are available below; their live authentication and paid/remote requests have not been verified.
 
-For real remote AI, add a documented version-specific provider adapter with
-explicit model, reasoning effort, permission and network capabilities. Use
-scoped credential storage and an approved egress broker/allowlist; never
-expose arbitrary environment secrets or simply share unrestricted network with
-a generic wrapper. Test against a controlled mock endpoint before requesting
-actual account access. Networked independent reviewer execution, Markdown editing, durable scheduled dispatch/cancellation
+For additional direct HTTP API integrations, implement documented version-specific provider adapters with explicit model, reasoning effort, permission and network capabilities, scoped credential storage and an approved egress broker/allowlist. Do not expose arbitrary environment secrets or share unrestricted network with a generic wrapper. Test against controlled mock endpoints before requesting actual account access. Native CLI integration instead delegates network and session authentication to the installed vendor CLI and requires explicit trust. Networked independent reviewer execution, Markdown editing, durable scheduled dispatch/cancellation
 from TUI, and crash recovery remain next milestones.
 
 ### Distinct reviewer, uncommitted completion and later local commit
@@ -161,14 +154,13 @@ Never enable for untrusted configuration or use privilege bypass flags.
 Default auth_mode="session" passes normal HOME/XDG/keyring environment,
 not provider API keys. For auth_mode="api_key" export only the matching
 OPENAI_API_KEY, ANTHROPIC_API_KEY or GEMINI_API_KEY in your own shell; the key
-is not stored in config, plan or DB. Provider-specific login/key selection
-and prior one-time key approval still apply. Gemini headless session support
+is not stored in config, plan or DB. Both authentication modes invoke the installed official vendor CLI; API-key mode is not an independent HTTP/model API client. Provider-specific login/key selection and prior one-time key approval still apply. Gemini headless session support
 depends on installed version/account, and Google is transitioning CLI access;
 see https://geminicli.com/docs/get-started/authentication/.
 Set model to an actual available model or leave it empty for the provider
 default. No secret or arbitrary argument interpolation.
 
-Use the existing add, process-plan, approve and run-process commands with an
+Native execution is CLI-command-only at this stage; the TUI can show task state but does not dispatch native runs. Use the existing add, process-plan, approve and run-process commands with an
 explicit @agent:codex (or claude/gemini) and @mode:plan/code. The plan binds
 the exact executable hash, configured provider, auth mode and model. Native
 execution sends user-approved context to the chosen provider, may consume
