@@ -28,10 +28,10 @@ func NativeArgs(a config.Agent,writes bool)([]string,error){
  switch a.Provider {
  case "codex":
   mode:="read-only";if writes{mode="workspace-write"}
-  args=[]string{"exec","--json","--ephemeral","--ignore-user-config","--ignore-rules","--sandbox",mode,"-c","approval_policy=\"never\""}
+  args=[]string{"exec","--json","--ephemeral","--sandbox",mode,"-c","approval_policy=\"never\"","-c","sandbox_workspace_write.network_access=false"}
  case "claude":
   mode,tools:="plan","Read,Glob,Grep";if writes{mode,tools="acceptEdits","Read,Glob,Grep,Edit,Write"}
-  args=[]string{"--print","--output-format","json","--permission-mode",mode,"--tools",tools,"--strict-mcp-config","--mcp-config",`{"mcpServers":{}}`,"--setting-sources","","--no-session-persistence"}
+  args=[]string{"--print","--output-format","json","--permission-mode",mode,"--tools",tools,"--strict-mcp-config","--mcp-config",`{"mcpServers":{}}`,"--no-session-persistence"}
  case "gemini":
   mode:="plan";if writes{mode="auto_edit"}
   args=[]string{"--output-format","json","--sandbox","--approval-mode",mode}
