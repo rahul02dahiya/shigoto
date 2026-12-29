@@ -31,10 +31,10 @@ type Main struct {
 }
 type Agent struct {
 	Schema          int      `toml:"schema_version"`
- Provider string `toml:"provider"`
- AuthMode string `toml:"auth_mode"`
- NativeTrust bool `toml:"native_trust"`
- Model string `toml:"model"`
+	Provider        string   `toml:"provider"`
+	AuthMode        string   `toml:"auth_mode"`
+	NativeTrust     bool     `toml:"native_trust"`
+	Model           string   `toml:"model"`
 	ID              string   `toml:"id"`
 	Enabled         bool     `toml:"enabled"`
 	Adapter         string   `toml:"adapter"`
@@ -202,19 +202,27 @@ func Load(path string) (Config, error) {
 		if err = checkID(a.ID, agentIDs); err != nil {
 			return c, err
 		}
-		if a.Adapter != "fake" && a.Adapter != "process-jsonl-v1" && a.Adapter!="native-cli-v1" {
+		if a.Adapter != "fake" && a.Adapter != "process-jsonl-v1" && a.Adapter != "native-cli-v1" {
 			return c, fmt.Errorf("agent %s: unsupported adapter %q", a.ID, a.Adapter)
 		}
 		if a.Adapter == "process-jsonl-v1" && (a.Command == "" || a.PromptTransport != "stdin-json" || a.OutputProtocol != "shigoto-jsonl-v1") {
 			return c, fmt.Errorf("agent %s: invalid process protocol", a.ID)
 		}
-		if a.Adapter=="native-cli-v1" {
- if a.Provider!="codex"&&a.Provider!="claude"&&a.Provider!="gemini"{return c,fmt.Errorf("agent %s: invalid native provider",a.ID)}
- if a.AuthMode!="session"&&a.AuthMode!="api_key"{return c,fmt.Errorf("agent %s: invalid auth mode",a.ID)}
- if a.Enabled&&!a.NativeTrust{return c,fmt.Errorf("agent %s: native trust opt-in required",a.ID)}
- if len(a.Args)!=0||len(a.EnvAllow)!=0{return c,fmt.Errorf("agent %s: native arguments/environment cannot be overridden",a.ID)}
- }
- for _, mode := range a.SupportedModes {
+		if a.Adapter == "native-cli-v1" {
+			if a.Provider != "codex" && a.Provider != "claude" && a.Provider != "gemini" {
+				return c, fmt.Errorf("agent %s: invalid native provider", a.ID)
+			}
+			if a.AuthMode != "session" && a.AuthMode != "api_key" {
+				return c, fmt.Errorf("agent %s: invalid auth mode", a.ID)
+			}
+			if a.Enabled && !a.NativeTrust {
+				return c, fmt.Errorf("agent %s: native trust opt-in required", a.ID)
+			}
+			if len(a.Args) != 0 || len(a.EnvAllow) != 0 {
+				return c, fmt.Errorf("agent %s: native arguments/environment cannot be overridden", a.ID)
+			}
+		}
+		for _, mode := range a.SupportedModes {
 			if !modeIDs[mode] {
 				return c, fmt.Errorf("agent %s: unknown mode %s", a.ID, mode)
 			}
