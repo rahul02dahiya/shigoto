@@ -63,7 +63,11 @@ func (s Service) processSelection(t domain.Task) (processSelection, error) {
 	if !ok || !sel.agent.Enabled || (sel.agent.Adapter != "native-cli-v1" && (sel.agent.Adapter != "process-jsonl-v1" || sel.agent.PromptTransport != "stdin-json" || sel.agent.OutputProtocol != "shigoto-jsonl-v1")) {
 		return sel, errors.New("explicit compatible process-jsonl-v1 agent required")
 	}
-	if sel.agent.Adapter=="native-cli-v1" {if _,err:=agents.NativeArgs(sel.agent,false);err!=nil{return sel,err}} else if !agents.OfflineEnvAllowed(sel.agent.EnvAllow) || !agents.CleanArgs(sel.agent.Args) {
+	if sel.agent.Adapter == "native-cli-v1" {
+		if _, err := agents.NativeArgs(sel.agent, false); err != nil {
+			return sel, err
+		}
+	} else if !agents.OfflineEnvAllowed(sel.agent.EnvAllow) || !agents.CleanArgs(sel.agent.Args) {
 		return sel, errors.New("offline wrapper cannot access credential environment; invalid args")
 	}
 	sel.mode, ok = s.Config.Mode(t.Mode)
@@ -112,10 +116,10 @@ func (s Service) ProcessPlan(ctx context.Context, id, baseSHA string, review boo
 		mode = "workspace writes allowed"
 	}
 	markdown := fmt.Sprintf("# Offline process execution preview\n\nProject: %s\nExact base: %s\nAgent: %s\nWrapper: %s\nSHA256: %s\nMode: %s (%s)\n\n## User instruction\n%s\n\n## Authorized scope\nRun the explicitly registered wrapper in a retained isolated Git worktree with bubblewrap. Network disabled; no host credentials, shell execution feature, commit, push, merge, independent review or external provider access. Real tests are not inferred from adapter output. If sandbox is unavailable, do not launch.\n", t.ProjectID, baseSHA, t.Agent, sel.wrapper, sel.digest, t.Mode, mode, t.Instruction)
-	if sel.agent.Adapter=="native-cli-v1" {
- markdown=fmt.Sprintf("# Native CLI execution preview\n\nProject: %s\nExact base: %s\nAgent: %s\nWrapper: %s\nSHA256: %s\nMode: %s (%s)\nProvider: %s\nAuth: %s\nModel: %s\n\nUser instruction: %s\n\nExplicit opt-in: provider CLI uses network and installed login or named API-key environment; usage may cost money. Provider-native permissions, not offline bubblewrap, apply. No Shigoto automatic commit/push. Only run trusted configured CLI, settings and repository.\n",t.ProjectID,baseSHA,t.Agent,sel.wrapper,sel.digest,t.Mode,mode,sel.agent.Provider,sel.agent.AuthMode,sel.agent.Model,t.Instruction)
- }
- if review {
+	if sel.agent.Adapter == "native-cli-v1" {
+		markdown = fmt.Sprintf("# Native CLI execution preview\n\nProject: %s\nExact base: %s\nAgent: %s\nWrapper: %s\nSHA256: %s\nMode: %s (%s)\nProvider: %s\nAuth: %s\nModel: %s\n\nUser instruction: %s\n\nExplicit opt-in: provider CLI uses network and installed login or named API-key environment; usage may cost money. Provider-native permissions, not offline bubblewrap, apply. No Shigoto automatic commit/push. Only run trusted configured CLI, settings and repository.\n", t.ProjectID, baseSHA, t.Agent, sel.wrapper, sel.digest, t.Mode, mode, sel.agent.Provider, sel.agent.AuthMode, sel.agent.Model, t.Instruction)
+	}
+	if review {
 		markdown += "\n## Review requested\nIndependent review will remain pending until a distinct reviewer is explicitly selected and approved.\n"
 	}
 	p := store.Plan{TaskID: id, Kind: "offline-process", BaseSHA: baseSHA, Markdown: markdown, ReviewRequired: review}
@@ -168,7 +172,11 @@ func (s Service) RunProcess(ctx context.Context, id, hash, leaseRoot string, tim
 	if timeout <= 0 || timeout > 30*time.Minute {
 		return errors.New("process timeout must be between 1ns and 30m")
 	}
-	if sel.agent.Adapter!="native-cli-v1" {if _,err=agents.VerifySandbox();err!=nil{return err}}
+	if sel.agent.Adapter != "native-cli-v1" {
+		if _, err = agents.VerifySandbox(); err != nil {
+			return err
+		}
+	}
 	if err = workspace.VerifyBase(ctx, sel.project.Root, p.BaseSHA); err != nil {
 		return err
 	}
@@ -205,8 +213,13 @@ func (s Service) RunProcess(ctx context.Context, id, hash, leaseRoot string, tim
 		return finish(domain.Failed, agents.Result{ExitCode: -1}, "unknown", err)
 	}
 	request := agents.Request{SchemaVersion: 1, RunID: runID, ProjectID: t.ProjectID, TaskID: t.ID, Prompt: t.Instruction, ApprovedPlanHash: p.Hash, ModeID: t.Mode}
-	var result agents.Result;var runErr error
- if sel.agent.Adapter=="native-cli-v1"{result,runErr=agents.RunNative(ctx,sel.agent,sel.wrapper,ws.Path,t.Instruction,sel.mode.WritesWorkspace,timeout)}else{result,runErr=agents.RunOffline(ctx, request, ws.Path, sel.wrapper, sel.agent.Args, sel.mode.WritesWorkspace, timeout)}
+	var result agents.Result
+	var runErr error
+	if sel.agent.Adapter == "native-cli-v1" {
+		result, runErr = agents.RunNative(ctx, sel.agent, sel.wrapper, ws.Path, t.Instruction, sel.mode.WritesWorkspace, timeout)
+	} else {
+		result, runErr = agents.RunOffline(ctx, request, ws.Path, sel.wrapper, sel.agent.Args, sel.mode.WritesWorkspace, timeout)
+	}
 	inspectCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	status, inspectErr := workspace.Status(inspectCtx, ws)
