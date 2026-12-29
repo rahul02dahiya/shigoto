@@ -16,6 +16,15 @@ import (
 )
 
 func TestNativeProcessApprovalAndRetainedChanges(t *testing.T) {
+	for _, provider := range []string{"codex", "agy"} {
+		t.Run(provider, func(t *testing.T) {
+			testNativeProcess(t, provider)
+		})
+	}
+}
+
+func testNativeProcess(t *testing.T, provider string) {
+	t.Helper()
 	ctx := context.Background()
 	root := t.TempDir()
 	git := func(args ...string) string {
@@ -33,6 +42,9 @@ func TestNativeProcessApprovalAndRetainedChanges(t *testing.T) {
 	base := git("rev-parse", "HEAD")
 	executable := filepath.Join(t.TempDir(), "native-fixture")
 	script := "#!/bin/sh\ncat >/dev/null\nprintf fixture > result.txt\nprintf '%s\\n' '{\"type\":\"turn.completed\"}'\n"
+	if provider == "agy" {
+		script = "#!/bin/sh\ncat >/dev/null\nprintf fixture > result.txt\nprintf '{\"event\":\"init\",\"init\":{\"cwd\":\"%s\",\"permission_mode\":\"request-review\"}}\\n' \"$PWD\"\nprintf '%s\\n' '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"done\",\"num_turns\":1}}'\n"
+	}
 	if err := os.WriteFile(executable, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +53,7 @@ func TestNativeProcessApprovalAndRetainedChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	s := Service{Store: db, Config: config.Config{Main: config.Main{MaxParallel: 1, MaxPerProject: 1, Projects: []config.Project{{ID: "test", Root: root, Source: "local"}}}, Agents: []config.Agent{{ID: "native", Enabled: true, Adapter: "native-cli-v1", Provider: "codex", AuthMode: "session", NativeTrust: true, Command: executable, SupportedModes: []string{"code"}}}, Modes: []config.Mode{{ID: "code", WritesWorkspace: true, RequiresApproval: true}}}}
+	s := Service{Store: db, Config: config.Config{Main: config.Main{MaxParallel: 1, MaxPerProject: 1, Projects: []config.Project{{ID: "test", Root: root, Source: "local"}}}, Agents: []config.Agent{{ID: "native", Enabled: true, Adapter: "native-cli-v1", Provider: provider, AuthMode: "session", NativeTrust: true, Command: executable, SupportedModes: []string{"code"}}}, Modes: []config.Mode{{ID: "code", WritesWorkspace: true, RequiresApproval: true}}}}
 	if err = s.RegisterProjects(ctx); err != nil {
 		t.Fatal(err)
 	}

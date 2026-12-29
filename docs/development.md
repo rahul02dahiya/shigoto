@@ -30,7 +30,7 @@ paths by default; override with `-data` for experiments.
 
 ## Limitations
 
-The fixture and offline process paths do not dispatch networked agents. Native Codex, Claude and Gemini CLI adapters are separately available as an explicit opt-in (see below). Shell-mode commands and push/merge are not implemented. Local commits are available only via a separate content-bound approval; local Ubuntu desktop notifications are best effort. The approved offline process CLI can create retained Git worktrees and run a compatible local wrapper under bubblewrap. A read-only GitHub issues command and fixture-only plan/approval lifecycle are available from the CLI. Plans are temporarily stored transactionally in SQLite; an editable private Markdown export/revision flow is still planned.
+The fixture and offline process paths do not dispatch networked agents. Native Codex, Claude, Antigravity and legacy Gemini CLI adapters are separately available as an explicit opt-in (see below). Shell-mode commands and push/merge are not implemented. Local commits are available only via a separate content-bound approval; local Ubuntu desktop notifications are best effort. The approved offline process CLI can create retained Git worktrees and run a compatible local wrapper under bubblewrap. A read-only GitHub issues command and fixture-only plan/approval lifecycle are available from the CLI. Plans are temporarily stored transactionally in SQLite; an editable private Markdown export/revision flow is still planned.
 It does not pretend to support provider capabilities or resume. Those are
 incremental milestones, not claims of a complete or production-ready MVP.
 Tests cover local project isolation, config strictness, optimistic state
@@ -94,7 +94,7 @@ CLI and pseudo-terminal launch using synthetic projects. Controlled child
 process fixtures test actual subprocess exit, timeout, cancellation, malformed
 JSONL, and bounded logs. The host-dependent bubblewrap integration test runs
 only if the trusted package and user namespaces permit it; otherwise it
-reports a skip and the execution path stays fail-closed. Named Codex, Claude and Gemini native CLI integrations are available below; their live authentication and paid/remote requests have not been verified.
+reports a skip and the execution path stays fail-closed. Named Codex, Claude, Antigravity and legacy Gemini native CLI integrations are available below; their live authentication and paid/remote requests have not been verified.
 
 For additional direct HTTP API integrations, implement documented version-specific provider adapters with explicit model, reasoning effort, permission and network capabilities, scoped credential storage and an approved egress broker/allowlist. Do not expose arbitrary environment secrets or share unrestricted network with a generic wrapper. Test against controlled mock endpoints before requesting actual account access. Native CLI integration instead delegates network and session authentication to the installed vendor CLI and requires explicit trust. Networked independent reviewer execution, Markdown editing, durable scheduled dispatch/cancellation
 from TUI, and crash recovery remain next milestones.
@@ -142,7 +142,7 @@ was invoked.
 
 ### Native CLI adapters (Arch/Linux, explicit opt-in)
 
-Register examples/agents/codex.toml, claude.toml or gemini.toml in agent_files
+Register examples/agents/codex.toml, claude.toml, agy.toml or gemini.toml in agent_files
 and the plan/code modes in mode_files. Install and sign in to each vendor's
 official CLI yourself. Set command to its actual absolute executable
 (`command -v codex`, etc.), enabled=true and native_trust=true. The native
@@ -154,7 +154,7 @@ Never enable for untrusted configuration or use privilege bypass flags.
 Default auth_mode="session" passes normal HOME/XDG/keyring environment,
 not provider API keys. For auth_mode="api_key", export only the matching
 provider key in your shell: CODEX_API_KEY (preferred) or OPENAI_API_KEY
-(fallback) for Codex, ANTHROPIC_API_KEY for Claude, GEMINI_API_KEY for Gemini.
+(fallback) for Codex, ANTHROPIC_API_KEY for Claude, GEMINI_API_KEY for Antigravity or legacy Gemini.
 Codex receives only CODEX_API_KEY for that child invocation, as documented
 by OpenAI; Shigoto does not switch your stored CLI login. The key is not
 stored in config, plan or DB. Both authentication modes invoke the installed
@@ -169,12 +169,12 @@ Set model to an actual available model or leave it empty for the provider
 default. No secret or arbitrary argument interpolation.
 
 Native execution is CLI-command-only at this stage; the TUI can show task state but does not dispatch native runs. Use the existing add, process-plan, approve and run-process commands with an
-explicit @agent:codex (or claude/gemini) and @mode:plan/code. The plan binds
+explicit @agent:codex (or claude/agy/gemini) and @mode:plan/code. The plan binds
 the exact executable hash, configured provider, auth mode and model. Native
 execution sends user-approved context to the chosen provider, may consume
 quota or incur charges, and opens only a retained worktree as cwd. Codex
 uses read-only/workspace-write; Claude uses plan/acceptEdits with limited
-file tools and no MCP; Gemini uses plan/auto_edit and sandbox. These are
+file tools and no MCP; legacy Gemini uses plan/auto_edit and sandbox. Antigravity uses plan/accept-edits with sandbox and request-review. These are
 provider-controlled constraints, not an independently verified full host
 sandbox. No automatic approval bypass or provider fallback. Output captures
 only structured final responses, not raw tool events or stderr. Missing
@@ -189,3 +189,39 @@ Official references:
 
 Only controlled fake executables and parser fixtures are used in CI.
 No actual signed-in CLI or paid API request was used by development tests.
+
+#### Google Antigravity CLI (`agy`)
+
+For a consumer Google account, use the separate agy agent rather than the
+legacy Gemini CLI: Google transitioned consumer access to Antigravity CLI on
+June 18, 2026. Keep the gemini example for accounts and API access that still
+support that CLI. Official migration announcement:
+https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/
+
+Use an installed current `agy` executable and your existing cached Google
+session. Check `agy login --status` locally; if needed, authenticate interactively
+yourself. For optional API-key mode, the adapter passes GEMINI_API_KEY and
+sets modelProvider=gemini using a per-run settings override, not by editing
+your profile. Session mode sets the default provider and does not forward keys.
+Review account, billing, provider configuration, plugins and allow/deny rules
+before enabling native trust. Do not use broadly permissive existing settings.
+The adapter requests sandbox mode, an embedded server instead of reusing a
+running shared server, plan/accept-edits, request-review, and disables slash
+command expansion; it never uses blanket permission bypass. If the provider
+sandbox is unavailable the flag is not sufficient to establish OS isolation.
+Provider sandbox behavior and existing settings still require local validation.
+
+Prompts are one JSON user event via stdin; exactly one terminal SUCCESS result
+is required after a request-review init in the approved worktree. Tool errors,
+wrong workspace, unexpected event sequence, or any nonblank stderr cause failure
+because the CLI can report a soft-denied tool on stderr even while exiting 0.
+This deliberately rejects benign diagnostics too, until verified on a real
+supported local CLI. Raw tool events and stderr are not persisted. The fixture
+checks session/key separation, fixed mode flags, JSON input, success and
+failure cases, but no signed-in provider was called.
+
+Official references:
+- https://antigravity.google/docs/cli/headless/
+- https://antigravity.google/docs/cli/reference/
+- https://antigravity.google/docs/install/?tab=cli
+- https://antigravity.google/docs/permissions/
