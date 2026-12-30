@@ -233,6 +233,48 @@ func parseAGY(data []byte, expectedCwd string) (string, error) {
 }
 
 func RunNative(parent context.Context, a config.Agent, executable, worktree, prompt string, writes bool, timeout time.Duration) (Result, error) {
+	return runNative(parent, a, executable, worktree, prompt, writes, timeout, nil)
+}
+
+// RunNativeReview parses the raw final answer before log sanitization can
+// change its meaning. No free-form provider response is returned or stored.
+func RunNativeReview(parent context.Context, a config.Agent, executable, worktree, prompt string, timeout time.Duration, verdict func(string) (string, error)) (Result, error) {
+	if verdict == nil {
+		return Result{ExitCode: -1}, errors.New("native review verdict parser required")
+	}
+	return runNative(parent, a, executable, worktree, prompt, false, timeout, verdict)
+}
+
+// nativeProgressWriter observes only newline counts from documented streaming
+// formats. It never sends output bytes or stderr to the progress callback.
+type nativeProgressWriter struct {
+	output    *outputLimit
+	reporter  progressReporter
+	streaming bool
+	lines     int
+	partial   bool
+}
+
+func (w *nativeProgressWriter) Write(p []byte) (int, error) {
+	n, e := w.output.Write(p)
+	if w.streaming && !w.output.overflow {
+		before := w.lines
+		for _, b := range p {
+			if b == '\n' {
+				if w.partial {
+					w.lines++
+				}
+				w.partial = false
+			} else if b != '\r' && b != ' ' && b != '\t' {
+				w.partial = true
+			}
+		}
+		w.reporter.report(Progress{EventCount: w.lines, Logs: "Native provider running; output record counts are observational, not verified completion."}, before == 0 && w.lines > 0)
+	}
+	return n, e
+}
+
+func runNative(parent context.Context, a config.Agent, executable, worktree, prompt string, writes bool, timeout time.Duration, verdict func(string) (string, error)) (Result, error) {
 	result := Result{ExitCode: -1}
 	args, err := NativeArgs(a, writes)
 	if err != nil {
@@ -262,13 +304,19 @@ func RunNative(parent context.Context, a config.Agent, executable, worktree, pro
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 2 * time.Second
 	var stdout, stderr outputLimit
-	cmd.Stdout = &stdout
+	progress := &nativeProgressWriter{output: &stdout, reporter: progressFor(parent), streaming: a.Provider == "codex" || a.Provider == "agy"}
+	progress.reporter.report(Progress{Logs: "Native provider starting; raw output is not retained as live evidence."}, true)
+	cmd.Stdout = progress
 	if a.Provider == "agy" {
 		cmd.Stderr = &stderr
 	}
 	// Do not retain raw native stderr or events: these can include authentication
 	// diagnostics and tool payloads. Only the structured final response is kept.
 	err = cmd.Run()
+	result.EventCount = progress.lines
+	if progress.streaming && progress.partial && !stdout.overflow {
+		result.EventCount++
+	}
 	if cmd.ProcessState != nil {
 		result.ExitCode = cmd.ProcessState.ExitCode()
 	}
@@ -291,7 +339,14 @@ func RunNative(parent context.Context, a config.Agent, executable, worktree, pro
 	if err != nil {
 		return result, err
 	}
+	if verdict != nil {
+		result.ReviewVerdict, err = verdict(answer)
+		if err != nil {
+			return result, err
+		}
+	} else {
+		result.Logs = SafeLog(answer, secrets)
+	}
 	result.Terminal = "completed"
-	result.Logs = SafeLog(answer, secrets)
 	return result, nil
 }

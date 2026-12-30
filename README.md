@@ -4,7 +4,7 @@
 
 Shigoto (仕事, Japanese for *work*) is an early-stage open-source project for organizing work, coordinating AI agents, and keeping their progress visible from a single interactive terminal interface.
 
-> **Project status:** MVP foundation / pre-alpha. The current code provides a local draft dashboard, strict TOML configuration and durable SQLite draft storage. Fixture-only planning and approval and read-only GitHub CLI issue listing are incrementally implemented; an explicitly approved offline JSONL wrapper CLI requires Ubuntu bubblewrap. A distinct read-only offline reviewer and explicit local commit approval are available; opt-in native Codex, Claude, Antigravity (`agy`) and legacy Gemini CLI adapters are available; direct model API clients, persistent background scheduling, and push/merge are not implemented. See [development status](docs/development.md).
+> **Project status:** MVP foundation / pre-alpha. Local dashboard, strict TOML, durable SQLite, explicit hash approvals, bounded read-only GitHub and OneDev bridge issue listing, isolated Git worktrees, offline and opt-in native Codex/Claude/Antigravity/legacy Gemini CLI execution, independent review, private editable plan notes, explicit local commit approval, and an explicitly launched durable queue worker are available. Native provider authentication, OneDev bridge compatibility, and host sandbox behavior require local checks. No direct model API client, automatic push, or merge. See [development status](docs/development.md).
 
 ## Vision
 

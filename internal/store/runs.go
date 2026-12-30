@@ -21,6 +21,10 @@ func (s *Store) StartProcess(ctx context.Context, t domain.Task, hash string, ma
 	if t.State != domain.Queued {
 		return "", errors.New("process requires queued task")
 	}
+	owner, err := currentRunOwner()
+	if err != nil {
+		return "", err
+	}
 	runID, err := domain.ID()
 	if err != nil {
 		return "", err
@@ -46,12 +50,12 @@ func (s *Store) StartProcess(ctx context.Context, t domain.Task, hash string, ma
 		return "", err
 	}
 	if overall >= maxParallel || projectCount >= maxPerProject {
-		return "", errors.New("process concurrency limit reached; task remains queued")
+		return "", ErrConcurrencyLimit
 	}
 	if err = move(ctx, tx, t, domain.Running); err != nil {
 		return "", err
 	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO runs(task_id,run_id,state,started_at) VALUES(?,?,?,?)", t.ID, runID, "running", time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO runs(task_id,run_id,state,started_at,owner_boot,owner_namespace,owner_pid,owner_start) VALUES(?,?,?,?,?,?,?,?)", t.ID, runID, "running", time.Now().UTC().Format(time.RFC3339Nano), owner.boot, owner.namespace, owner.pid, owner.start); err != nil {
 		return "", err
 	}
 	return runID, tx.Commit()

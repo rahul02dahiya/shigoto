@@ -32,3 +32,34 @@ func TestStrictConfig(t *testing.T) {
 	}
 }
 func quote(s string) string { return "'" + s + "'" }
+
+func TestOneDevProject(t *testing.T) {
+	dir := t.TempDir()
+	command := filepath.Join(dir, "tod")
+	if err := os.WriteFile(command, []byte("#!/bin/sh\nexit 0"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "config.toml")
+	main := "schema_version=1\nmax_parallel=1\nmax_per_project=1\n[[projects]]\nid='p'\nroot=" + quote(dir) + "\nsource='onedev'\nrepo='team/project'\ntod_command=" + quote(command) + "\ntod_trust=true\n"
+	for _, content := range []string{main, strings.Replace(main, "source='onedev'", "source='tod'", 1)} {
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, invalid := range []string{
+		strings.Replace(main, "tod_trust=true", "tod_trust=false", 1),
+		strings.Replace(main, "team/project", "../project", 1),
+		strings.Replace(main, quote(command), "'tod'", 1),
+		strings.Replace(main, "source='onedev'", "source='local'", 1),
+	} {
+		if err := os.WriteFile(path, []byte(invalid), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Fatal("invalid tod config accepted")
+		}
+	}
+}

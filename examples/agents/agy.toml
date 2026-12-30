@@ -7,4 +7,4 @@ command = "/absolute/path/to/agy"
 auth_mode = "session"
 native_trust = false
 model = ""
-supported_modes = ["plan", "code"]
+supported_modes = ["plan", "code", "review"]

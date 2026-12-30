@@ -75,6 +75,7 @@ func (s *Scheduler) admit() {
 		s.queue = append(s.queue[:i], s.queue[i+1:]...)
 		if p.ctx.Err() != nil {
 			p.cancel()
+			delete(s.ids, p.ID)
 			p.result <- Result{p.ID, p.Project, p.ctx.Err()}
 			close(p.result)
 			continue
@@ -92,6 +93,7 @@ func (s *Scheduler) run(p *pending) {
 	p.cancel()
 	s.mu.Lock()
 	delete(s.active, p.ID)
+	delete(s.ids, p.ID)
 	s.counts[p.Project]--
 	p.result <- Result{p.ID, p.Project, err}
 	close(p.result)
@@ -109,6 +111,7 @@ func (s *Scheduler) Cancel(id string) bool {
 		if p.ID == id {
 			p.cancel()
 			s.queue = append(s.queue[:i], s.queue[i+1:]...)
+			delete(s.ids, p.ID)
 			p.result <- Result{p.ID, p.Project, context.Canceled}
 			close(p.result)
 			s.admit()

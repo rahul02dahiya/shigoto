@@ -4,13 +4,17 @@ package tui
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/rahul02dahiya/shigoto/internal/app"
+	"github.com/rahul02dahiya/shigoto/internal/config"
 	"github.com/rahul02dahiya/shigoto/internal/domain"
 	"github.com/rahul02dahiya/shigoto/internal/store"
 )
@@ -26,6 +30,13 @@ type Model struct {
 	selected      int
 	plan          store.Plan
 	planOffset    int
+	runtime       *runRuntime
+	owned         map[string]context.CancelFunc
+	runs          map[string]store.Run
+	quitting      bool
+	polling       bool
+	logsTask      string
+	logOffset     int
 }
 type snapshot struct {
 	tasks   []domain.Task
@@ -37,6 +48,24 @@ type fixtureResult struct {
 	plan            store.Plan
 	err             error
 }
+type runRuntime struct {
+	ctx     context.Context
+	cancel  context.CancelFunc
+	root    string
+	timeout time.Duration
+	wg      sync.WaitGroup
+}
+type runResult struct {
+	id  string
+	err error
+	run store.Run
+}
+type runTick struct{}
+type runSnapshot struct {
+	id  string
+	run store.Run
+	err error
+}
 type saved struct {
 	task domain.Task
 	err  error
@@ -46,7 +75,66 @@ var sections = []string{"Home", "Issues", "Plans", "Agents", "History", "Setting
 var title = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("39"))
 
 func New(s app.Service) Model {
-	return Model{service: s, width: 80, height: 24, status: "Local draft and fixture mode; no real agents are started."}
+	return NewWithRuntime(context.Background(), s, config.DataDir(), 5*time.Minute)
+}
+
+// NewWithRuntime keeps owned subprocesses cancellable independently of TUI rendering.
+func NewWithRuntime(parent context.Context, s app.Service, data string, timeout time.Duration) Model {
+	ctx, cancel := context.WithCancel(parent)
+	return Model{service: s, width: 80, height: 24, status: "Draft tasks; native/offline runs require explicit hash approval.", runtime: &runRuntime{ctx: ctx, cancel: cancel, root: filepath.Join(data, "worktrees"), timeout: timeout}, owned: map[string]context.CancelFunc{}, runs: map[string]store.Run{}}
+}
+
+// Close cancels and waits for owned process commands before the caller closes SQLite.
+func (m Model) Close() { m.runtime.cancel(); m.runtime.wg.Wait() }
+func tickRuns() tea.Cmd {
+	return tea.Tick(500*time.Millisecond, func(time.Time) tea.Msg { return runTick{} })
+}
+func (m Model) loadRun(id string) tea.Cmd {
+	db := m.service.Store
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		r, e := db.GetRun(ctx, id)
+		return runSnapshot{id, r, e}
+	}
+}
+func (m Model) startRun(id, hash string) tea.Cmd {
+	ctx, cancel := context.WithCancel(m.runtime.ctx)
+	m.owned[id] = cancel
+	rt, svc := m.runtime, m.service
+	ch := make(chan runResult, 1)
+	rt.wg.Add(1)
+	go func() {
+		defer rt.wg.Done()
+		defer cancel()
+		e := svc.RunProcess(ctx, id, hash, rt.root, rt.timeout)
+		rc, c := context.WithTimeout(context.Background(), 2*time.Second)
+		defer c()
+		r, _ := svc.Store.GetRun(rc, id)
+		ch <- runResult{id, e, r}
+	}()
+	return func() tea.Msg { return <-ch }
+}
+func (m *Model) cancelOwned() {
+	for _, cancel := range m.owned {
+		cancel()
+	}
+}
+func (m Model) selectID() string {
+	if m.selected >= 0 && m.selected < len(m.tasks) && m.tasks[m.selected].ProjectID == m.active() {
+		return m.tasks[m.selected].ID
+	}
+	return ""
+}
+func tail(s string) string {
+	const limit = 8192
+	if len(s) > limit {
+		s = s[len(s)-limit:]
+		for len(s) > 0 && !utf8.RuneStart(s[0]) {
+			s = s[1:]
+		}
+	}
+	return s
 }
 func (m Model) active() string {
 	if len(m.service.Config.Main.Projects) == 0 {
@@ -94,6 +182,55 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
+	case runTick:
+		if len(m.owned) == 0 && (m.logsTask == "" || m.runs[m.logsTask].State != "running") {
+			m.polling = false
+			return m, nil
+		}
+		cmds := []tea.Cmd{tickRuns(), m.refresh()}
+		if m.logsTask != "" {
+			cmds = append(cmds, m.loadRun(m.logsTask))
+		}
+		for id := range m.owned {
+			cmds = append(cmds, m.loadRun(id))
+		}
+		return m, tea.Batch(cmds...)
+	case runSnapshot:
+		if v.err == nil {
+			// A poll may finish after the terminal command result; never regress a terminal record.
+			old := m.runs[v.id]
+			if old.State == "" || old.State == "running" || v.run.State != "running" {
+				m.runs[v.id] = v.run
+			}
+			if m.logsTask == v.id && v.run.State == "running" && !m.polling {
+				m.polling = true
+				return m, tickRuns()
+			}
+		} else if m.logsTask == v.id {
+			m.status = "No durable run evidence yet; retry /logs."
+		}
+		return m, nil
+	case runResult:
+		delete(m.owned, v.id)
+		if v.run.RunID != "" {
+			m.runs[v.id] = v.run
+		}
+		for old := range m.runs {
+			if old != v.id && old != m.logsTask {
+				if _, ok := m.owned[old]; !ok {
+					delete(m.runs, old)
+				}
+			}
+		}
+		if v.err != nil {
+			m.status = "Run ended: " + v.err.Error()
+		} else {
+			m.status = "Run completed; no automatic commit or push."
+		}
+		if m.quitting && len(m.owned) == 0 {
+			return m, tea.Quit
+		}
+		return m, m.refresh()
 	case fixtureResult:
 		m.busy = false
 		if v.err != nil {
@@ -103,15 +240,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if v.project != m.active() {
 			return m, m.refresh()
 		}
-		if v.action == "/plan" {
+		if v.action == "/plan" || v.action == "/process-plan" {
 			m.plan = v.plan
 			m.planOffset = 0
 			m.view = 2
-			m.status = "Review exact fixture plan. /approve then /run-fixture; no real agent."
+			if m.plan.Kind == "fixture" {
+				m.status = "Review exact fixture plan. /approve then /run-fixture; no real agent."
+			} else {
+				m.status = "Review process preview. /approve HASH, then /run-process HASH."
+			}
 		}
 		if v.action == "/approve" {
 			m.plan.Approved = true
-			m.status = "Fixture approved, queued; /run-fixture to complete."
+			if m.plan.Kind == "fixture" {
+				m.status = "Fixture approved, queued; /run-fixture to complete."
+			} else {
+				m.status = "Process approved; /run-process HASH to start."
+			}
 		}
 		if v.action == "/run-fixture" {
 			m.status = "Synthetic fixture completed; no real agent ran."
@@ -130,7 +275,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		switch v.String() {
 		case "ctrl+c":
+			if len(m.owned) > 0 {
+				m.quitting = true
+				m.cancelOwned()
+				m.status = "Cancelling owned runs before exit…"
+				return m, nil
+			}
 			return m, tea.Quit
+		case "ctrl+x":
+			if cancel, ok := m.owned[m.selectID()]; ok {
+				cancel()
+				m.status = "Cancelling owned run…"
+			} else {
+				m.status = "No owned run selected."
+			}
+			return m, nil
 		case "ctrl+p":
 			if m.busy {
 				return m, nil
@@ -141,6 +300,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.selected = 0
 				m.plan = store.Plan{}
 				m.planOffset = 0
+				m.logsTask = ""
 				return m, m.refresh()
 			}
 		case "ctrl+n":
@@ -158,14 +318,29 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.planOffset = 0
 			}
 		case "ctrl+u":
+			if m.logsTask != "" && m.view == 4 {
+				if m.logOffset > 0 {
+					m.logOffset--
+				}
+				return m, nil
+			}
 			if m.planOffset > 0 {
 				m.planOffset--
 			}
 		case "ctrl+d":
+			if m.logsTask != "" && m.view == 4 {
+				if m.logOffset+1 < len(wrappedPlan(tail(m.runs[m.logsTask].Logs), m.width)) {
+					m.logOffset++
+				}
+				return m, nil
+			}
 			if m.planOffset+1 < len(wrappedPlan(m.plan.Markdown, m.width)) {
 				m.planOffset++
 			}
 		case "ctrl+r":
+			if m.logsTask != "" {
+				return m, tea.Batch(m.refresh(), m.loadRun(m.logsTask))
+			}
 			return m, m.refresh()
 		case "backspace":
 			if m.input != "" && !m.busy {
@@ -198,53 +373,132 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		case "enter":
-			if m.busy {
+			if m.busy || m.quitting {
 				return m, nil
 			}
 			trimmed := strings.TrimSpace(m.input)
 			if trimmed == "/help" {
-				m.status = "Ctrl+Up/Down selects task; /plan, /approve, /run-fixture"
+				m.status = "Select task; /plan, /process-plan SHA, /approve HASH, /run-process HASH, /logs, /cancel"
 				m.input = ""
 				return m, nil
 			}
-			if trimmed == "/plan" || trimmed == "/approve" || trimmed == "/run-fixture" {
-				if len(m.tasks) == 0 || m.selected >= len(m.tasks) {
+			fields := strings.Fields(trimmed)
+			action := ""
+			if len(fields) > 0 {
+				action = fields[0]
+			}
+			if action == "/cancel" || action == "/logs" {
+				id := m.selectID()
+				if id == "" {
+					m.status = "Select a local task first."
+					return m, nil
+				}
+				m.input = ""
+				if action == "/cancel" {
+					if cancel, ok := m.owned[id]; ok {
+						cancel()
+						m.status = "Cancelling owned run…"
+					} else {
+						m.status = "No owned run selected; cannot cancel another process."
+					}
+					return m, nil
+				}
+				m.logsTask = id
+				for old := range m.runs {
+					if old != id {
+						if _, ok := m.owned[old]; !ok {
+							delete(m.runs, old)
+						}
+					}
+				}
+				m.logOffset = 0
+				m.view = 4
+				m.status = "Loading durable run evidence…"
+				return m, m.loadRun(id)
+			}
+			if action == "/plan" || action == "/process-plan" || action == "/approve" || action == "/run-fixture" || action == "/run-process" {
+				id := m.selectID()
+				if id == "" {
 					m.status = "Select a local task first."
 					return m, nil
 				}
 				task := m.tasks[m.selected]
-				p, preview, s := m.active(), m.plan, m.service
-				if task.ProjectID != p {
-					m.status = "Selected task is stale; refresh."
+				p, preview, svc := m.active(), m.plan, m.service
+				if action == "/process-plan" && (len(fields) < 2 || len(fields) > 3 || len(fields) == 3 && fields[2] != "--review") {
+					m.status = "Use /process-plan FULL_BASE_SHA [--review]."
 					return m, nil
 				}
-				if trimmed != "/plan" && (m.view != 2 || preview.TaskID != task.ID || preview.Hash == "") {
+				if action == "/plan" && len(fields) != 1 {
+					m.status = "Use /plan to display existing preview."
+					return m, nil
+				}
+				if action != "/plan" && action != "/process-plan" && (m.view != 2 || preview.TaskID != id || preview.Hash == "") {
 					m.status = "Review /plan for the selected task before approval."
 					return m, nil
 				}
-				if trimmed != "/plan" && preview.Kind != "fixture" {
-					m.status = "Offline process approvals/dispatch require explicit CLI commands."
-					return m, nil
+				if action == "/approve" || action == "/run-process" || action == "/run-fixture" {
+					if preview.Kind == "offline-process" {
+						if action == "/run-fixture" || len(fields) != 2 || fields[1] != preview.Hash {
+							m.status = "Type the exact displayed process hash; use /approve HASH or /run-process HASH."
+							return m, nil
+						}
+					} else if preview.Kind == "fixture" {
+						if action == "/run-process" || len(fields) != 1 {
+							m.status = "Fixture uses /approve and /run-fixture."
+							return m, nil
+						}
+					} else {
+						m.status = "Unsupported plan kind."
+						return m, nil
+					}
 				}
-				if trimmed == "/run-fixture" && !preview.Approved {
-					m.status = "Approve the fixture plan first."
-					return m, nil
+				if action == "/run-process" || action == "/run-fixture" {
+					if !preview.Approved {
+						m.status = "Approve the exact plan first."
+						return m, nil
+					}
+				}
+				if action == "/run-process" {
+					if _, ok := m.owned[id]; ok {
+						m.status = "Run already owned by this TUI."
+						return m, nil
+					}
+					first := !m.polling
+					m.input = ""
+					m.status = "Process dispatch requested; /logs for evidence; Ctrl+X to cancel."
+					cmd := m.startRun(id, preview.Hash)
+					if first {
+						m.polling = true
+						return m, tea.Batch(cmd, tickRuns())
+					}
+					return m, cmd
 				}
 				m.busy = true
-				m.status = "Processing local fixture..."
+				m.status = "Processing local plan…"
 				return m, func() tea.Msg {
-					ctx := context.Background()
-					r := fixtureResult{project: p, action: trimmed, plan: preview}
-					switch trimmed {
+					ctx := m.runtime.ctx
+					r := fixtureResult{project: p, action: action, plan: preview}
+					switch action {
 					case "/plan":
-						r.plan, r.err = s.Store.Plan(ctx, task.ID)
+						r.plan, r.err = svc.Store.Plan(ctx, id)
 						if r.err != nil && task.State == domain.Draft {
-							r.plan, r.err = s.FixturePlan(ctx, task.ID)
+							a, ok := svc.Config.Agent(task.Agent)
+							if ok && a.Adapter == "fake" {
+								r.plan, r.err = svc.FixturePlan(ctx, id)
+							} else {
+								r.err = fmt.Errorf("Use /process-plan FULL_BASE_SHA for a process agent")
+							}
 						}
+					case "/process-plan":
+						r.plan, r.err = svc.ProcessPlan(ctx, id, fields[1], len(fields) == 3)
 					case "/approve":
-						r.err = s.ApproveFixture(ctx, task.ID, preview.Hash)
+						if preview.Kind == "offline-process" {
+							r.err = svc.ApproveProcess(ctx, id, preview.Hash)
+						} else {
+							r.err = svc.ApproveFixture(ctx, id, preview.Hash)
+						}
 					case "/run-fixture":
-						r.err = s.RunFixture(ctx, task.ID, preview.Hash)
+						r.err = svc.RunFixture(ctx, id, preview.Hash)
 					}
 					return r
 				}
@@ -313,12 +567,12 @@ func (m Model) View() string {
 	if active == "" {
 		active = "no project"
 	}
-	headers := []string{title.Render(fit("SHIGOTO / "+active, w)), fit(strings.Join(sections, " | "), w), fit("View: "+sections[m.view], w)}
+	headers := []string{title.Render(fit("SHIGOTO / "+active, w)), fit(strings.Join(sections, " | "), w), fit(fmt.Sprintf("View: %s · owned runs: %d", sections[m.view], len(m.owned)), w)}
 	var lines []string
 	switch sections[m.view] {
 	case "Agents", "Settings":
 		for _, a := range m.service.Config.Agents {
-			lines = append(lines, fmt.Sprintf("%s [%s] enabled=%t (execution not implemented)", a.ID, a.Adapter, a.Enabled))
+			lines = append(lines, fmt.Sprintf("%s [%s] enabled=%t", a.ID, a.Adapter, a.Enabled))
 		}
 		if len(lines) == 0 {
 			lines = append(lines, "No agents configured.")
@@ -327,7 +581,11 @@ func (m Model) View() string {
 		if m.plan.TaskID == "" {
 			lines = append(lines, "Select a task from Home and use /plan.")
 		} else {
-			lines = append(lines, "Fixture plan: "+m.plan.TaskID[:8])
+			label := "Process plan: "
+			if m.plan.Kind == "fixture" {
+				label = "Fixture plan: "
+			}
+			lines = append(lines, label+m.plan.TaskID[:8])
 			lines = append(lines, "Hash: "+m.plan.Hash[:32])
 			lines = append(lines, "      "+m.plan.Hash[32:])
 			planLines := wrappedPlan(m.plan.Markdown, w)
@@ -337,8 +595,23 @@ func (m Model) View() string {
 			}
 			lines = append(lines, planLines[start:]...)
 		}
+	case "History":
+		if m.logsTask != "" {
+			r, ok := m.runs[m.logsTask]
+			if !ok {
+				lines = append(lines, "No durable run evidence available yet.")
+			} else {
+				lines = append(lines, fmt.Sprintf("Run: %s · state: %s · events: %d", r.RunID, r.State, r.EventCount), "Workspace: "+r.Workspace, "Error: "+r.Error)
+				logLines := wrappedPlan(tail(r.Logs), w)
+				if m.logOffset < len(logLines) {
+					lines = append(lines, logLines[m.logOffset:]...)
+				}
+			}
+			break
+		}
+		fallthrough
 	case "Issues":
-		lines = append(lines, "Assigned GitHub issues available via read-only CLI; local drafts:")
+		lines = append(lines, "Assigned issues available via read-only CLI; local drafts:")
 		fallthrough
 	default:
 		for i, t := range m.tasks {
@@ -391,6 +664,6 @@ func (m Model) View() string {
 		lines = append(lines, "")
 	}
 	body := append(headers, lines...)
-	body = append(body, fit(m.status, w), fit("> "+m.input, w), fit("Enter submit · Ctrl+P project · Ctrl+N view · /help · Ctrl+C quit", w))
+	body = append(body, fit(m.status, w), fit("> "+m.input, w), fit("Enter submit · Ctrl+P project · Ctrl+N view · Ctrl+X cancel · /help", w))
 	return strings.Join(body, "\n")
 }

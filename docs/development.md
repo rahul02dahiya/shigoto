@@ -25,12 +25,12 @@ cp -r examples /tmp/shigoto-config
 
 The example fake agent is only a registered fixture; no paid model or subprocess
 is launched. `Ctrl+P` switches project, `Ctrl+N` switches view, `Ctrl+R`
-refreshes, Ctrl+Up/Down selects a task, Enter saves a draft, and `Ctrl+C` exits. After selecting a fake-agent draft, type `/plan` to preview the fixture plan, scroll using Ctrl+U/D, then explicitly type `/approve` and `/run-fixture` from Plans; this TUI fixture path does not execute a real provider. Native provider execution is currently available through explicit CLI commands, not TUI dispatch. The database uses XDG data
+refreshes, Ctrl+Up/Down selects a task, Enter saves a draft, and `Ctrl+C` exits. After selecting a fake-agent draft, type `/plan` to preview the fixture plan, scroll using Ctrl+U/D, then explicitly type `/approve` and `/run-fixture` from Plans; this TUI fixture path does not execute a real provider. Native/offline execution also supports explicit TUI process-plan, hash approval, dispatch, logs and cancellation (see handoff workflow below). The database uses XDG data
 paths by default; override with `-data` for experiments.
 
 ## Limitations
 
-The fixture and offline process paths do not dispatch networked agents. Native Codex, Claude, Antigravity and legacy Gemini CLI adapters are separately available as an explicit opt-in (see below). Shell-mode commands and push/merge are not implemented. Local commits are available only via a separate content-bound approval; local Ubuntu desktop notifications are best effort. The approved offline process CLI can create retained Git worktrees and run a compatible local wrapper under bubblewrap. A read-only GitHub issues command and fixture-only plan/approval lifecycle are available from the CLI. Plans are temporarily stored transactionally in SQLite; an editable private Markdown export/revision flow is still planned.
+The fixture and offline process paths do not dispatch networked agents. Native Codex, Claude, Antigravity and legacy Gemini CLI adapters are separately available as an explicit opt-in (see below). Shell-mode commands and push/merge are not implemented. Local commits are available only via a separate content-bound approval; local Ubuntu desktop notifications are best effort. The approved offline process CLI can create retained Git worktrees and run a compatible local wrapper under bubblewrap. A read-only GitHub issues command and fixture-only plan/approval lifecycle are available from the CLI. Plans are stored transactionally in SQLite and unapproved plans support private Markdown notes export and revision.
 It does not pretend to support provider capabilities or resume. Those are
 incremental milestones, not claims of a complete or production-ready MVP.
 Tests cover local project isolation, config strictness, optimistic state
@@ -56,7 +56,7 @@ No actual GitHub token or authenticated request is used by the tests.
 ### Execution foundation packages
 
 The scheduler, isolated Git worktree manager and normalized event validator
-are exercised by synthetic unit tests. The approved offline process CLI uses the worktree manager, bounded process runner, durable run lease and event validator. The standalone scheduler is not yet wired into a persistent background dispatcher; CLI dispatch enforces database concurrency ceilings. Native networked CLI adapters are available below; durable background scheduling remains required. Independent offline review and explicit local commit are available below. Original dirty checkouts
+are exercised by synthetic unit tests. The approved offline process CLI uses the worktree manager, bounded process runner, durable run lease and event validator. An explicitly started worker dispatches durable approved tasks through the scheduler and database concurrency ceilings. The worker must remain alive; no automatic daemon install or interrupted-run replay. Independent offline review and explicit local commit are available below. Original dirty checkouts
 are preserved; no Git remote write is implemented.
 
 ### Approved offline process adapters (Ubuntu-only)
@@ -83,8 +83,7 @@ mounted. Repositories with configured external Git filters are refused.
    and retained workspace. Real test success is not inferred from JSONL.
 
 A crash leaves a durable running record and consumes capacity rather than
-being silently replayed. Use --review to retain an explicit review-pending state after successful execution until a distinct reviewer is explicitly chosen and approved. Manual interrupted recovery and release are not yet
-implemented. No automatic commit, push or merge is implemented, even if the prompt requests it. The process runner uses synthetic subprocess tests; actual bubblewrap
+being silently replayed. Use --review to retain an explicit review-pending state after successful execution until a distinct reviewer is explicitly chosen and approved. Explicit recovery requires proof that the prior runner cannot still execute; see the recovery guide. No automatic commit, push or merge is implemented, even if the prompt requests it. The process runner uses synthetic subprocess tests; actual bubblewrap
 launch requires a compatible host. No real provider or credentials were tested.
 
 ### Verification and remaining provider work
@@ -96,8 +95,7 @@ JSONL, and bounded logs. The host-dependent bubblewrap integration test runs
 only if the trusted package and user namespaces permit it; otherwise it
 reports a skip and the execution path stays fail-closed. Named Codex, Claude, Antigravity and legacy Gemini native CLI integrations are available below; their live authentication and paid/remote requests have not been verified.
 
-For additional direct HTTP API integrations, implement documented version-specific provider adapters with explicit model, reasoning effort, permission and network capabilities, scoped credential storage and an approved egress broker/allowlist. Do not expose arbitrary environment secrets or share unrestricted network with a generic wrapper. Test against controlled mock endpoints before requesting actual account access. Native CLI integration instead delegates network and session authentication to the installed vendor CLI and requires explicit trust. Networked independent reviewer execution, Markdown editing, durable scheduled dispatch/cancellation
-from TUI, and crash recovery remain next milestones.
+For additional direct HTTP API integrations, implement documented version-specific provider adapters with explicit model, reasoning effort, permission and network capabilities, scoped credential storage and an approved egress broker/allowlist. Do not expose arbitrary environment secrets or share unrestricted network with a generic wrapper. Test against controlled mock endpoints before requesting actual account access. Native CLI integration instead delegates network and session authentication to the installed vendor CLI and requires explicit trust. Native independent review, private Markdown notes, worker dispatch and conservative crash recovery are described below.
 
 ### Distinct reviewer, uncommitted completion and later local commit
 
@@ -168,7 +166,7 @@ see https://geminicli.com/docs/get-started/authentication/.
 Set model to an actual available model or leave it empty for the provider
 default. No secret or arbitrary argument interpolation.
 
-Native execution is CLI-command-only at this stage; the TUI can show task state but does not dispatch native runs. Use the existing add, process-plan, approve and run-process commands with an
+Native execution is available through the CLI or the explicit TUI process commands. Use the existing add, process-plan, approve and run-process commands with an
 explicit @agent:codex (or claude/agy/gemini) and @mode:plan/code. The plan binds
 the exact executable hash, configured provider, auth mode and model. Native
 execution sends user-approved context to the chosen provider, may consume
@@ -178,8 +176,7 @@ file tools and no MCP; legacy Gemini uses plan/auto_edit and sandbox. Antigravit
 provider-controlled constraints, not an independently verified full host
 sandbox. No automatic approval bypass or provider fallback. Output captures
 only structured final responses, not raw tool events or stderr. Missing
-completion/errors fail closed. Native review execution is not yet wired;
-an offline independent reviewer remains available.
+completion/errors fail closed. Native and offline independent review use explicit reviewer selection and separate approval.
 
 Official references:
 - https://developers.openai.com/codex/cli
@@ -225,3 +222,88 @@ Official references:
 - https://antigravity.google/docs/cli/reference/
 - https://antigravity.google/docs/install/?tab=cli
 - https://antigravity.google/docs/permissions/
+
+## Handoff implementation: disposable local verification
+
+This development checkout is based on the native-provider feature branch.
+The original master and remote branches are not modified by local testing.
+The following commands are for a disposable project, not a workplace repository.
+
+```bash
+# From the Shigoto repository, with Go 1.23+ installed:
+gofmt -l .
+go vet ./...
+go test ./...
+go build -o /tmp/shigoto-check ./cmd/shigoto
+root=$(mktemp -d)
+chmod 700 "$root"
+cp -r examples/. "$root/"
+mkdir "$root/project"
+git -C "$root/project" init -b main
+git -C "$root/project" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -m baseline
+printf '\n[[projects]]\nid = "demo"\nroot = "%s/project"\nsource = "local"\ndefault_branch = "main"\n' "$root" >> "$root/config.toml"
+/tmp/shigoto-check -config "$root/config.toml" -data "$root/state" doctor
+```
+
+For actual signed-in CLIs, register selected examples in `agent_files`, set
+absolute executable paths (use `command -v claude`, `command -v codex`,
+`command -v agy`), set `native_trust=true`, `enabled=true`,
+`auth_mode="session"`, and register `modes/plan.toml`, `modes/code.toml`, and
+`modes/review.toml` in `mode_files`. Inspect each CLI's existing permission
+and authentication settings, never use privilege bypass, and do not expose
+private code or secrets to a model without authorization. Provider runs can
+consume quota or incur charges. No provider connection/account change is made
+by these setup instructions alone. To test a selected CLI on the disposable
+repo, add `@agent:codex @mode:plan Inspect repository structure only` (or
+explicitly choose Claude or agy); `process-plan ID FULL_BASE_SHA`, inspect the
+preview, `approve ID HASH`, then `run-process ID HASH`. Inspect `show-run ID`.
+Use `go install ./cmd/shigoto` only when the local review is complete.
+
+### TUI and worker
+
+From the TUI, add the draft with explicit agent/mode, select it with
+Ctrl+Up/Down, and type `/process-plan FULL_BASE_SHA [--review]`. Inspect the
+preview, type `/approve HASH` and `/run-process HASH`. Use `/logs`, `/cancel`
+or Ctrl+X on the selected owned run. Ctrl+C cancels and waits for owned runs.
+Successful execution retains local changes; reviewing and committing remain
+separate explicit CLI actions. No silent agent fallback or role defaults.
+
+An optional long-running `shigoto -config ... -data ... worker` scans durable
+queued process plans with exact hash approval and dispatches across projects
+through the scheduler. It honors global and per-project database leases,
+never dispatches unapproved drafts or fixtures, never resumes an interrupted
+running lease, and exits after cancelling and draining its own processes on
+Ctrl+C/SIGTERM. Explicitly launch it only if previously approved plans should
+execute. Use a personal service manager if continuous operation is wanted;
+Shigoto does not install or start an always-on service. A stale config or
+failed dispatch cannot silently bypass the hash checks. Restarting the worker
+rechecks queued plans; completed/interrupted tasks are not replayed.
+
+### Private Markdown notes and recovery
+
+See [private plan revisions and recovery](plan-recovery.md) for `plan-export`,
+`plan-import` and guarded interrupted lease release. Only the editable notes
+section is changeable; changed content requires a new exact hash approval.
+
+### Issue listing and independent review
+
+The OneDev read-only bridge contract and configuration are in [OneDev](onedev.md).
+Actual installed `tod` flags and output must be checked locally; only a synthetic
+bridge is tested here. No live OneDev credentials or issue data are required.
+
+Register `review.toml` and select a different explicit reviewer. After the
+coding process completes, use `review-plan ID REVIEWER_ID`, inspect the exact
+snapshot preview, `review-approve ID HASH`, `run-review ID HASH`, then
+`show-review ID`. Native review requires one strict structured verdict bound to
+the exact retained snapshot. It refuses same agent/executable/provider family,
+stale snapshot and mutating review. Native provider read-only mode is not an
+independent OS containment proof. Review approval does not authorize a commit;
+`commit-preview` and `commit-local` remain separate. No automatic push/merge.
+
+### Live evidence limits
+
+Validated offline log/progress records are bounded and persisted under the
+exact running lease. Native Codex/agy streams expose observational record
+counts, not raw event payloads. Claude/Gemini one-shot JSON modes show lifecycle
+progress until the final response. Native raw stderr/tool event payloads are
+not retained. Neither record counts nor provider summaries prove test success.

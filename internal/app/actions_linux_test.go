@@ -170,3 +170,154 @@ func TestRetainedProcessReviewCommitEndToEnd(t *testing.T) {
 		t.Fatal("retained branch commit mismatch")
 	}
 }
+
+func TestNativeReviewVerdictStrict(t *testing.T) {
+	snapshot := strings.Repeat("a", 64)
+	valid := `{"snapshot_hash":"` + snapshot + `","verdict":"approve"}`
+	if result, err := nativeReviewVerdict(valid, snapshot); err != nil || result != "approve" {
+		t.Fatalf("valid verdict: %q %v", result, err)
+	}
+	if result, err := nativeReviewVerdict(strings.Replace(valid, "approve", "changes_requested", 1), snapshot); err != nil || result != "changes_requested" {
+		t.Fatalf("valid changes requested: %q %v", result, err)
+	}
+	for _, input := range []string{
+		"approve", valid + " prose", valid + valid,
+		strings.Replace(valid, "approve", "app\rrove", 1),
+		strings.Replace(valid, snapshot, "wrong", 1),
+		strings.Replace(valid, "approve", "maybe", 1),
+		strings.Replace(valid, "{", `{"verdict":"changes_requested",`, 1),
+		strings.Replace(valid, "{", `{"extra":true,`, 1),
+	} {
+		if _, err := nativeReviewVerdict(input, snapshot); err == nil {
+			t.Fatal("accepted malformed or stale verdict")
+		}
+	}
+}
+
+func TestNativeIndependentReview(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		b, e := exec.Command("/usr/bin/git", append([]string{"-C", root}, args...)...).CombinedOutput()
+		if e != nil {
+			t.Fatalf("%v %s", e, b)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	git("init", "-b", "main")
+	git("config", "user.name", "Fixture")
+	git("config", "user.email", "fixture@example.invalid")
+	git("commit", "--allow-empty", "-m", "fixture")
+	base := git("rev-parse", "HEAD")
+	dir := t.TempDir()
+	coder := filepath.Join(dir, "coder")
+	reviewer := filepath.Join(dir, "reviewer")
+	sameProvider := filepath.Join(dir, "same-provider")
+	coderBody := "#!/bin/sh\ncat >/dev/null\nprintf fixture > result.txt\nprintf '%s\\n' '{\"type\":\"turn.completed\"}'\n"
+	// The fixture extracts the snapshot string from the approved stdin prompt,
+	// checks Claude's read-only mode and returns its structured response.
+	reviewBody := `#!/bin/sh
+case "$*" in *"--permission-mode plan"*) ;; *) exit 9;; esac
+input=$(cat)
+snapshot=$(printf '%s' "$input" | sed -n 's/.*"snapshot_hash":"\([a-f0-9]*\)".*/\1/p' | head -n1)
+test -n "$snapshot" || exit 8
+printf '{"type":"result","subtype":"success","result":"{\\"snapshot_hash\\":\\"%s\\",\\"verdict\\":\\"approve\\"}"}\n' "$snapshot"
+`
+	for path, body := range map[string]string{coder: coderBody, reviewer: reviewBody, sameProvider: "#!/bin/sh\nexit 0\n"} {
+		if err := os.WriteFile(path, []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	native := func(id, provider, command string) config.Agent {
+		return config.Agent{ID: id, Enabled: true, Adapter: "native-cli-v1", Provider: provider, Command: command, NativeTrust: true, AuthMode: "session", SupportedModes: []string{"code", "review"}}
+	}
+	cfg := config.Config{Main: config.Main{MaxParallel: 2, MaxPerProject: 1, Projects: []config.Project{{ID: "test", Root: root, Source: "local"}}}, Agents: []config.Agent{
+		native("coder", "codex", coder), native("reviewer", "claude", reviewer),
+		native("same-provider", "codex", sameProvider), native("same-executable", "claude", coder),
+	}, Modes: []config.Mode{{ID: "code", WritesWorkspace: true, RequiresApproval: true}, {ID: "review", RequiresApproval: true}}}
+	s := Service{Config: cfg, Store: db}
+	if err = s.RegisterProjects(ctx); err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.CreateDraft(ctx, "test", "@agent:coder @mode:code native review fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.ProcessPlan(ctx, task.ID, base, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ApproveProcess(ctx, task.ID, p.Hash); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RunProcess(ctx, task.ID, p.Hash, t.TempDir(), 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"coder", "same-provider", "same-executable"} {
+		if _, err = s.ReviewPlan(ctx, task.ID, id); err == nil {
+			t.Fatalf("accepted non-independent %s", id)
+		}
+	}
+	r, err := s.ReviewPlan(ctx, task.ID, "reviewer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.Markdown, "may cost money") {
+		t.Fatal("missing native approval disclosure")
+	}
+	if err = s.RunReview(ctx, task.ID, r.Hash, time.Second); err == nil {
+		t.Fatal("ran without approval")
+	}
+	if err = s.ApproveReview(ctx, task.ID, r.Hash); err != nil {
+		t.Fatal(err)
+	}
+	run, err := db.GetRun(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(run.Workspace, "result.txt")
+	if err = os.WriteFile(file, []byte("stale"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RunReview(ctx, task.ID, r.Hash, time.Second); err == nil {
+		t.Fatal("stale snapshot ran")
+	}
+	if err = os.WriteFile(file, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RunReview(ctx, task.ID, r.Hash, 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	current, err := db.Get(ctx, task.ID)
+	if err != nil || current.ReviewState != "accepted" || current.GitState != "uncommitted" {
+		t.Fatalf("%+v %v", current, err)
+	}
+	if git("rev-parse", "HEAD") != base {
+		t.Fatal("automatic commit occurred")
+	}
+	// A native fixture that ignores read-only provider flags and changes files
+	// must never obtain an accepted review, even with a valid verdict.
+	if err = os.WriteFile(reviewer, []byte(strings.Replace(reviewBody, "input=$(cat)", "printf mutated > result.txt\ninput=$(cat)", 1)), 0700); err != nil {
+		t.Fatal(err)
+	}
+	r, err = s.ReviewPlan(ctx, task.ID, "reviewer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ApproveReview(ctx, task.ID, r.Hash); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RunReview(ctx, task.ID, r.Hash, 10*time.Second); err == nil {
+		t.Fatal("mutated snapshot accepted")
+	}
+	current, err = db.Get(ctx, task.ID)
+	if err != nil || current.ReviewState != "pending" {
+		t.Fatalf("%+v %v", current, err)
+	}
+}

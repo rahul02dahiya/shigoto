@@ -174,6 +174,9 @@ func runCommand(parent context.Context, executable string, args, env []string, r
 	go func() {
 		var p parseResult
 		var logs capBuffer
+		reporter := progressFor(parent)
+		firstLog := true
+		reporter.report(Progress{Logs: "Offline adapter started; waiting for validated events."}, true)
 		p.err = Parse(stdout, request.RunID, func(e Event) error {
 			p.events++
 			if e.Type == "completed" || e.Type == "failed" {
@@ -194,6 +197,11 @@ func runCommand(parent context.Context, executable string, args, env []string, r
 				if json.Unmarshal(e.Payload, &v) == nil {
 					logs.add(SafeLog(v.Text, nil) + "\n")
 				}
+			}
+			hasLog := logs.b.Len() > 0
+			reporter.report(Progress{EventCount: p.events, Logs: SafeLog(logs.b.String(), nil)}, p.events == 1 || firstLog && hasLog)
+			if hasLog {
+				firstLog = false
 			}
 			return nil
 		})

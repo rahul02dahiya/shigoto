@@ -64,7 +64,7 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err = tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
 		return err
 	}
-	if v > 4 {
+	if v > 6 {
 		return fmt.Errorf("unsupported database schema %d", v)
 	}
 	if v == 0 {
@@ -111,6 +111,33 @@ func (s *Store) migrate(ctx context.Context) error {
 			`CREATE TABLE commit_approvals (id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id), hash TEXT NOT NULL, snapshot_hash TEXT NOT NULL, message TEXT NOT NULL, state TEXT NOT NULL, sha TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)`,
 			`CREATE INDEX commits_task ON commit_approvals(task_id,created_at)`,
 			"PRAGMA user_version=4",
+		} {
+			if _, err = tx.ExecContext(ctx, q); err != nil {
+				return err
+			}
+		}
+	}
+	if v < 5 {
+		for _, q := range []string{
+			"ALTER TABLE plans ADD COLUMN notes TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE runs ADD COLUMN owner_boot TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE runs ADD COLUMN owner_namespace TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE runs ADD COLUMN owner_pid INTEGER NOT NULL DEFAULT 0",
+			"ALTER TABLE runs ADD COLUMN owner_start TEXT NOT NULL DEFAULT ''",
+			"PRAGMA user_version=5",
+		} {
+			if _, err = tx.ExecContext(ctx, q); err != nil {
+				return err
+			}
+		}
+	}
+	if v < 6 {
+		for _, q := range []string{
+			"ALTER TABLE reviews ADD COLUMN owner_boot TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE reviews ADD COLUMN owner_namespace TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE reviews ADD COLUMN owner_pid INTEGER NOT NULL DEFAULT 0",
+			"ALTER TABLE reviews ADD COLUMN owner_start TEXT NOT NULL DEFAULT ''",
+			"PRAGMA user_version=6",
 		} {
 			if _, err = tx.ExecContext(ctx, q); err != nil {
 				return err

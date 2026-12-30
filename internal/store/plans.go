@@ -10,9 +10,9 @@ import (
 )
 
 type Plan struct {
-	TaskID, Hash, Markdown, Kind, BaseSHA string
-	Approved                              bool
-	ReviewRequired                        bool
+	TaskID, Hash, Markdown, Kind, BaseSHA, Notes string
+	Approved                                     bool
+	ReviewRequired                               bool
 }
 
 func (s *Store) Get(ctx context.Context, id string) (domain.Task, error) {
@@ -28,7 +28,7 @@ func (s *Store) Get(ctx context.Context, id string) (domain.Task, error) {
 func (s *Store) Plan(ctx context.Context, id string) (Plan, error) {
 	var p Plan
 	var approved sql.NullString
-	err := s.db.QueryRowContext(ctx, "SELECT task_id,hash,markdown,approved_at,kind,base_sha,review_required FROM plans WHERE task_id=?", id).Scan(&p.TaskID, &p.Hash, &p.Markdown, &approved, &p.Kind, &p.BaseSHA, &p.ReviewRequired)
+	err := s.db.QueryRowContext(ctx, "SELECT task_id,hash,markdown,approved_at,kind,base_sha,review_required,notes FROM plans WHERE task_id=?", id).Scan(&p.TaskID, &p.Hash, &p.Markdown, &approved, &p.Kind, &p.BaseSHA, &p.ReviewRequired, &p.Notes)
 	p.Approved = approved.Valid
 	return p, err
 }
@@ -132,6 +132,41 @@ func (s *Store) CompleteFixture(ctx context.Context, t domain.Task, hash string)
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO events(project_id,task_id,type,payload,created_at) VALUES(?,?,?,?,?)", t.ProjectID, t.ID, "fixture_result", "Synthetic fixture completed; no agent invocation, files changed, or tests executed", time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// RevisePlan replaces only the editable Markdown and approved notes of a still
+// unapproved plan. The caller verifies the immutable preview and recomputes
+// its fingerprint. The old hash and task version prevent stale imports.
+func (s *Store) RevisePlan(ctx context.Context, t domain.Task, oldHash string, p Plan) error {
+	if t.State != domain.Ready || p.TaskID != t.ID || p.Approved || p.Hash == "" || p.Markdown == "" {
+		return errors.New("only an unapproved ready plan may be edited")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	r, err := tx.ExecContext(ctx, "UPDATE plans SET hash=?,markdown=?,notes=? WHERE task_id=? AND hash=? AND approved_at IS NULL AND kind=? AND base_sha=? AND review_required=?", p.Hash, p.Markdown, p.Notes, t.ID, oldHash, p.Kind, p.BaseSHA, p.ReviewRequired)
+	if err != nil {
+		return err
+	}
+	n, err := r.RowsAffected()
+	if err != nil || n != 1 {
+		return errors.New("plan changed or already approved; refresh")
+	}
+	r, err = tx.ExecContext(ctx, "UPDATE tasks SET version=version+1 WHERE id=? AND version=? AND state=?", t.ID, t.Version, domain.Ready)
+	if err != nil {
+		return err
+	}
+	n, err = r.RowsAffected()
+	if err != nil || n != 1 {
+		return errors.New("task changed; refresh")
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO events(project_id,task_id,type,payload,created_at) VALUES(?,?,?,?,?)", t.ProjectID, t.ID, "plan_revised", "Markdown notes revised; new approval required", time.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
 		return err
 	}
 	return tx.Commit()
