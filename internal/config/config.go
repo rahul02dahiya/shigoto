@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+	"github.com/rahul02dahiya/shigoto/internal/integrations/onedev"
 )
 
 type Project struct {
@@ -18,7 +19,10 @@ type Project struct {
 	Source        string `toml:"source"`
 	Repo          string `toml:"repo"`
 	DefaultBranch string `toml:"default_branch"`
+	TodCommand    string `toml:"tod_command"`
+	TodTrust      bool   `toml:"tod_trust"`
 }
+
 type Main struct {
 	Schema        int       `toml:"schema_version"`
 	Primary       string    `toml:"primary_agent"`
@@ -146,12 +150,23 @@ func Load(path string) (Config, error) {
 			return c, fmt.Errorf("duplicate project root %q", canonical)
 		}
 		roots[canonical] = true
-		if p.Source != "local" && p.Source != "github" {
+		if p.Source != "local" && p.Source != "github" && p.Source != "onedev" && p.Source != "tod" {
 			return c, fmt.Errorf("project %s has unsupported source", p.ID)
 		}
 		if p.Source == "github" && !regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`).MatchString(p.Repo) {
 			return c, fmt.Errorf("invalid GitHub repo for %s", p.ID)
 		}
+		if p.Source == "onedev" || p.Source == "tod" {
+			if !onedev.ValidProject(p.Repo) {
+				return c, fmt.Errorf("invalid OneDev project path for %s", p.ID)
+			}
+			if _, err := onedev.New(p.TodCommand, p.TodTrust); err != nil {
+				return c, fmt.Errorf("project %s: %w", p.ID, err)
+			}
+		} else if p.TodCommand != "" || p.TodTrust {
+			return c, fmt.Errorf("tod settings require OneDev source for %s", p.ID)
+		}
+
 	}
 	modeIDs := map[string]bool{}
 	for _, f := range c.Main.ModeFiles {

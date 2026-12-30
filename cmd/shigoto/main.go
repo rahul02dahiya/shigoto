@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	gh "github.com/rahul02dahiya/shigoto/internal/integrations/github"
+	"github.com/rahul02dahiya/shigoto/internal/integrations/onedev"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -41,7 +42,7 @@ func run(args []string) error {
 		cmd = []string{"tui"}
 	}
 	if cmd[0] == "help" {
-		fmt.Println("shigoto [-config path] [-data dir] [-project id] [tui|doctor|list|add instruction|fixture-plan ID|process-plan ID BASE_SHA [--review]|approve ID HASH|run-fixture ID HASH|run-process ID HASH|show-run ID|review-plan ID AGENT|review-approve ID HASH|run-review ID HASH|show-review ID|commit-preview ID MESSAGE|commit-local ID HASH|issues [PAGE]]")
+		fmt.Println("shigoto [-config path] [-data dir] [-project id] [tui|doctor|worker|list|add instruction|plan-export ID|plan-import ID|recover ID RUN_ID|recover-review ID REVIEW_ID|fixture-plan ID|process-plan ID BASE_SHA [--review]|approve ID HASH|run-fixture ID HASH|run-process ID HASH|show-run ID|review-plan ID AGENT|review-approve ID HASH|run-review ID HASH|show-review ID|commit-preview ID MESSAGE|commit-local ID HASH|issues [PAGE]]")
 		return nil
 	}
 	cfg, err := config.Load(*path)
@@ -65,6 +66,12 @@ func run(args []string) error {
 		return err
 	}
 	switch cmd[0] {
+	case "worker":
+		if len(cmd) != 1 {
+			return fmt.Errorf("worker accepts no arguments")
+		}
+		fmt.Println("Dispatching explicitly approved process plans only; Ctrl+C cancels owned work.")
+		return s.Work(ctx, filepath.Join(*data, "worktrees"), *timeout, func(message string) { fmt.Println(message) })
 	case "review-plan":
 		if len(cmd) != 3 {
 			return fmt.Errorf("review-plan requires task ID and distinct reviewer agent")
@@ -105,7 +112,7 @@ func run(args []string) error {
 		if e != nil {
 			return e
 		}
-		fmt.Printf("Reviewer: %s\nState: %s\nVerdict: %s\nSnapshot: %s\nError: %s\n%s\n", r.Reviewer, r.State, r.Verdict, r.SnapshotHash, r.Error, r.Logs)
+		fmt.Printf("Review ID: %s\nReviewer: %s\nState: %s\nVerdict: %s\nSnapshot: %s\nError: %s\n%s\n", r.ID, r.Reviewer, r.State, r.Verdict, r.SnapshotHash, r.Error, r.Logs)
 		return nil
 	case "commit-preview":
 		if len(cmd) < 3 {
@@ -168,6 +175,44 @@ func run(args []string) error {
 		}
 		fmt.Printf("Run: %s\nState: %s\nGit: %s\nReview: %s\nNotification: %s\nWorkspace: %s\nBranch: %s\nExit: %v\nEvents: %d\nError: %s\n%s\n", r.RunID, r.State, t.GitState, t.ReviewState, notice, r.Workspace, r.Branch, r.ExitCode, r.EventCount, r.Error, r.Logs)
 		return nil
+	case "plan-export":
+		if len(cmd) != 2 {
+			return fmt.Errorf("plan-export requires task ID")
+		}
+		file, e := s.ExportPlan(ctx, cmd[1], *data)
+		if e != nil {
+			return e
+		}
+		fmt.Printf("Edit only the notes section of %s\nThen run plan-import %s.\n", file, cmd[1])
+		return nil
+	case "plan-import":
+		if len(cmd) != 2 {
+			return fmt.Errorf("plan-import requires task ID")
+		}
+		p, e := s.ImportPlan(ctx, cmd[1], *data)
+		if e != nil {
+			return e
+		}
+		fmt.Printf("%s\nNew approval hash: %s\n", p.Markdown, p.Hash)
+		return nil
+	case "recover-review":
+		if len(cmd) != 3 {
+			return fmt.Errorf("recover-review requires task ID and exact review ID from show-review")
+		}
+		if e := db.RecoverReview(ctx, cmd[1], cmd[2]); e != nil {
+			return e
+		}
+		fmt.Println("Inactive review marked interrupted; new review approval required, no verdict or replay.")
+		return nil
+	case "recover":
+		if len(cmd) != 3 {
+			return fmt.Errorf("recover requires task ID and exact run ID from show-run")
+		}
+		if e := db.RecoverProcess(ctx, cmd[1], cmd[2]); e != nil {
+			return e
+		}
+		fmt.Println("Inactive lease marked interrupted; no replay or workspace deletion.")
+		return nil
 	case "fixture-plan":
 		if len(cmd) != 2 {
 			return fmt.Errorf("fixture-plan requires task ID")
@@ -207,8 +252,8 @@ func run(args []string) error {
 		return nil
 	case "issues":
 		p, ok := cfg.Project(*project)
-		if !ok || p.Source != "github" {
-			return fmt.Errorf("issues requires -project for a configured GitHub project")
+		if !ok || (p.Source != "github" && p.Source != "onedev" && p.Source != "tod") {
+			return fmt.Errorf("issues requires -project for a configured GitHub or OneDev project")
 		}
 		page := 1
 		if len(cmd) > 2 {
@@ -220,13 +265,28 @@ func run(args []string) error {
 				return err
 			}
 		}
-		client, e := gh.New(os.Getenv("GITHUB_TOKEN"))
-		if e != nil {
-			return e
-		}
-		rows, e := client.Assigned(ctx, p.Repo, page)
-		if e != nil {
-			return e
+		var rows []gh.Issue
+		if p.Source == "github" {
+			client, e := gh.New(os.Getenv("GITHUB_TOKEN"))
+			if e != nil {
+				return e
+			}
+			rows, e = client.Assigned(ctx, p.Repo, page)
+			if e != nil {
+				return e
+			}
+		} else {
+			client, e := onedev.New(p.TodCommand, p.TodTrust)
+			if e != nil {
+				return e
+			}
+			issues, e := client.Assigned(ctx, p.Repo, page)
+			if e != nil {
+				return e
+			}
+			for _, issue := range issues {
+				rows = append(rows, gh.Issue{Number: issue.Number, Title: issue.Title, State: issue.State, URL: issue.URL})
+			}
 		}
 		clean := func(s string) string {
 			return strings.Map(func(r rune) rune {
@@ -241,7 +301,9 @@ func run(args []string) error {
 		}
 		return nil
 	case "tui":
-		_, err = tea.NewProgram(tui.New(s), tea.WithAltScreen()).Run()
+		model := tui.NewWithRuntime(ctx, s, *data, *timeout)
+		defer model.Close()
+		_, err = tea.NewProgram(model, tea.WithAltScreen()).Run()
 		return err
 	case "list":
 		if *project != "" {

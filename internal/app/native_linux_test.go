@@ -41,9 +41,9 @@ func testNativeProcess(t *testing.T, provider string) {
 	git("commit", "--allow-empty", "-m", "fixture")
 	base := git("rev-parse", "HEAD")
 	executable := filepath.Join(t.TempDir(), "native-fixture")
-	script := "#!/bin/sh\ncat >/dev/null\nprintf fixture > result.txt\nprintf '%s\\n' '{\"type\":\"turn.completed\"}'\n"
+	script := "#!/bin/sh\ngrep -q 'bound-note-fixture' || exit 22\nprintf fixture > result.txt\nprintf '%s\\n' '{\"type\":\"turn.completed\"}'\n"
 	if provider == "agy" {
-		script = "#!/bin/sh\ncat >/dev/null\nprintf fixture > result.txt\nprintf '{\"event\":\"init\",\"init\":{\"cwd\":\"%s\",\"permission_mode\":\"request-review\"}}\\n' \"$PWD\"\nprintf '%s\\n' '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"done\",\"num_turns\":1}}'\n"
+		script = "#!/bin/sh\ngrep -q 'bound-note-fixture' || exit 22\nprintf fixture > result.txt\nprintf '{\"event\":\"init\",\"init\":{\"cwd\":\"%s\",\"permission_mode\":\"request-review\"}}\\n' \"$PWD\"\nprintf '%s\\n' '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"done\",\"num_turns\":1}}'\n"
 	}
 	if err := os.WriteFile(executable, []byte(script), 0700); err != nil {
 		t.Fatal(err)
@@ -70,6 +70,29 @@ func testNativeProcess(t *testing.T, provider string) {
 	}
 	if err = s.RunProcess(ctx, task.ID, p.Hash, t.TempDir(), time.Second); err == nil {
 		t.Fatal("unapproved run")
+	}
+	data := t.TempDir()
+	if err = os.Chmod(data, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path, err := s.ExportPlan(ctx, task.ID, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, append(raw, []byte("bound-note-fixture")...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	previous := p.Hash
+	p, err = s.ImportPlan(ctx, task.ID, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Hash == previous || s.ApproveProcess(ctx, task.ID, previous) == nil {
+		t.Fatal("stale native plan approval accepted")
 	}
 	if err = s.ApproveProcess(ctx, task.ID, p.Hash); err != nil {
 		t.Fatal(err)

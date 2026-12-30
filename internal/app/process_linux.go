@@ -92,6 +92,9 @@ func (s Service) processSelection(t domain.Task) (processSelection, error) {
 	return sel, err
 }
 func processHash(t domain.Task, p store.Plan, sel processSelection) (string, error) {
+	if _, err := immutablePreview(p); err != nil {
+		return "", err
+	}
 	b, err := json.Marshal([]any{t.ID, t.Instruction, sel.project, sel.agent, sel.mode, sel.wrapper, sel.digest, p.Kind, p.BaseSHA, p.Markdown, p.ReviewRequired})
 	if err != nil {
 		return "", err
@@ -160,7 +163,7 @@ func (s Service) ApproveProcess(ctx context.Context, id, hash string) error {
 }
 
 // RunProcess is explicitly invoked only after a matching plan was approved.
-// The scheduler is not yet connected: one foreground process per command.
+// Direct CLI, owned TUI tasks and the explicit worker share this path.
 func (s Service) RunProcess(ctx context.Context, id, hash, leaseRoot string, timeout time.Duration) error {
 	t, p, sel, err := s.checkProcess(ctx, id, hash)
 	if err != nil {
@@ -212,13 +215,20 @@ func (s Service) RunProcess(ctx context.Context, id, hash, leaseRoot string, tim
 	if err != nil {
 		return finish(domain.Failed, agents.Result{ExitCode: -1}, "unknown", err)
 	}
-	request := agents.Request{SchemaVersion: 1, RunID: runID, ProjectID: t.ProjectID, TaskID: t.ID, Prompt: t.Instruction, ApprovedPlanHash: p.Hash, ModeID: t.Mode}
+	progressCtx := agents.WithProgress(ctx, func(p agents.Progress) {
+		saveCtx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+		defer cancel()
+		// Auxiliary evidence must never prevent execution or override final state.
+		_ = s.Store.RecordProgress(saveCtx, t.ID, runID, p.EventCount, p.Logs)
+	})
+	prompt := approvedInstruction(t.Instruction, p)
+	request := agents.Request{SchemaVersion: 1, RunID: runID, ProjectID: t.ProjectID, TaskID: t.ID, Prompt: prompt, ApprovedPlanHash: p.Hash, ModeID: t.Mode}
 	var result agents.Result
 	var runErr error
 	if sel.agent.Adapter == "native-cli-v1" {
-		result, runErr = agents.RunNative(ctx, sel.agent, sel.wrapper, ws.Path, t.Instruction, sel.mode.WritesWorkspace, timeout)
+		result, runErr = agents.RunNative(progressCtx, sel.agent, sel.wrapper, ws.Path, prompt, sel.mode.WritesWorkspace, timeout)
 	} else {
-		result, runErr = agents.RunOffline(ctx, request, ws.Path, sel.wrapper, sel.agent.Args, sel.mode.WritesWorkspace, timeout)
+		result, runErr = agents.RunOffline(progressCtx, request, ws.Path, sel.wrapper, sel.agent.Args, sel.mode.WritesWorkspace, timeout)
 	}
 	inspectCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

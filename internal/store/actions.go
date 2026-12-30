@@ -117,6 +117,10 @@ func (s *Store) StartReview(ctx context.Context, r Review, maxParallel, maxProje
 	if maxParallel < 1 || maxProject < 1 || maxProject > maxParallel {
 		return errors.New("invalid concurrency limits")
 	}
+	owner, err := currentRunOwner()
+	if err != nil {
+		return err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -135,7 +139,7 @@ func (s *Store) StartReview(ctx context.Context, r Review, maxParallel, maxProje
 	if overall >= maxParallel || project >= maxProject {
 		return errors.New("review concurrency limit reached; remains pending")
 	}
-	q, err := tx.ExecContext(ctx, "UPDATE reviews SET state='running' WHERE id=? AND task_id=? AND hash=? AND state='approved'", r.ID, r.TaskID, r.Hash)
+	q, err := tx.ExecContext(ctx, "UPDATE reviews SET state='running',owner_boot=?,owner_namespace=?,owner_pid=?,owner_start=? WHERE id=? AND task_id=? AND hash=? AND state='approved'", owner.boot, owner.namespace, owner.pid, owner.start, r.ID, r.TaskID, r.Hash)
 	if err != nil {
 		return err
 	}
